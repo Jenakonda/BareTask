@@ -1,208 +1,179 @@
-import {
-  Activity,
-  Container,
-  HardDrive,
-  Search,
-  Settings,
-  Terminal,
-} from "lucide-react";
-import { formatBytes, formatBytesPerSec, formatPercent } from "@/lib/format";
+import { useEffect, useState } from "react";
+import { formatPercent } from "@/lib/format";
 import { useAppStore } from "@/store/useAppStore";
+import type { ActiveView } from "@/types/ipc";
 
-interface SparklineProps {
-  values: number[];
-  stroke: string;
-  fill: string;
-  maxPoints?: number;
+const VIEW_TITLES: Record<ActiveView, string> = {
+  processes: "Processes",
+  ports: "Ports & Locks",
+  infrastructure: "Infrastructure",
+};
+
+interface HeaderStripProps {
+  onSelectView: (view: ActiveView) => void;
 }
 
-function Sparkline({ values, stroke, fill, maxPoints = 60 }: SparklineProps) {
-  const width = 76;
-  const height = 22;
-  const clamped = values.slice(-maxPoints);
-
-  if (clamped.length < 2) {
-    return (
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        className="shrink-0 overflow-visible"
-        aria-hidden="true"
-      >
-        <line
-          x1={0}
-          y1={height - 2}
-          x2={width}
-          y2={height - 2}
-          stroke={stroke}
-          strokeOpacity={0.35}
-          strokeWidth={1.2}
-        />
-      </svg>
-    );
-  }
-
-  const step = width / (maxPoints - 1);
-  const startOffset = (maxPoints - clamped.length) * step;
-  const points = clamped.map((val, idx) => {
-    const x = startOffset + idx * step;
-    const pct = Math.max(0, Math.min(100, Number.isFinite(val) ? val : 0));
-    const y = height - 2 - (pct / 100) * (height - 4);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-
-  const polylinePoints = points.join(" ");
-  const firstX = startOffset.toFixed(1);
-  const lastX = (startOffset + (clamped.length - 1) * step).toFixed(1);
-  const areaPoints = `${firstX},${height} ${polylinePoints} ${lastX},${height}`;
+function SteppedCpuMeter({ values }: { values: number[] }) {
+  const bars = values.slice(-26);
+  const h = 22;
+  const barW = 2;
+  const gap = 1;
+  const padded =
+    bars.length < 26
+      ? [...Array<number>(26 - bars.length).fill(0), ...bars]
+      : bars;
 
   return (
-    <svg
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      className="shrink-0"
-      aria-hidden="true"
-    >
-      <polygon points={areaPoints} fill={fill} />
-      <polyline
-        fill="none"
-        stroke={stroke}
-        strokeWidth={1.5}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        points={polylinePoints}
-      />
+    <svg width={76} height={22} viewBox="0 0 76 22" aria-hidden="true">
+      {padded.map((v, i) => {
+        const pct = Math.max(0, Math.min(100, v));
+        const bh = pct <= 0 ? 2 : Math.max(2, Math.round((pct / 100) * (h - 2)));
+        const x = i * (barW + gap);
+        const y = h - bh;
+        const isLast = i === padded.length - 1 && bars.length > 0;
+        const fill =
+          pct <= 0
+            ? "#25272E"
+            : isLast
+              ? "#EB622B"
+              : v >= 35
+                ? "#B84B20"
+                : "#3E424D";
+        return <rect key={i} x={x} y={y} width={barW} height={bh} fill={fill} />;
+      })}
     </svg>
   );
 }
 
-export function HeaderStrip() {
+export function HeaderStrip({ onSelectView }: HeaderStripProps) {
   const system = useAppStore((s) => s.system);
+  const config = useAppStore((s) => s.config);
+  const activeView = useAppStore((s) => s.activeView);
   const setQuickBarOpen = useAppStore((s) => s.setQuickBarOpen);
-  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
 
-  const cpuHistory = system?.history.map((pt) => pt.cpu_pct) ?? [];
-  const ramHistory = system?.history.map((pt) => pt.ram_pct) ?? [];
+  const [tickPulse, setTickPulse] = useState(false);
+
+  const timestampMs = system?.timestamp_ms ?? 0;
+  useEffect(() => {
+    if (!timestampMs) return;
+    setTickPulse(true);
+    const id = window.setTimeout(() => setTickPulse(false), 240);
+    return () => window.clearTimeout(id);
+  }, [timestampMs]);
 
   const cpuPct = system?.cpu_total_pct ?? 0;
-  const ramUsed = system?.ram_used_bytes ?? 0;
-  const ramTotal = system?.ram_total_bytes ?? 0;
-  const ramPct = ramTotal > 0 ? (ramUsed / ramTotal) * 100 : 0;
+  const cpuHistory = system?.history.map((h) => h.cpu_pct) ?? [];
+
+  const ramUsedGb = (system?.ram_used_bytes ?? 0) / 1024 ** 3;
+  const ramTotalGb = (system?.ram_total_bytes ?? 0) / 1024 ** 3;
+  const ramRatio =
+    system && system.ram_total_bytes > 0
+      ? Math.min(100, (system.ram_used_bytes / system.ram_total_bytes) * 100)
+      : 0;
+
+  const diskReadMb = (system?.disk_read_bps ?? 0) / 1024 ** 2;
+  const diskWriteMb = (system?.disk_write_bps ?? 0) / 1024 ** 2;
+
+  const pollMs = config?.poll_interval_ms ?? 1500;
+  const pollLabel = `${(pollMs / 1000).toFixed(pollMs % 1000 === 0 ? 0 : 1)}s`;
+
+  const dockerCount = system?.docker_running_count;
+  const dockerActive = dockerCount !== null && dockerCount !== undefined && dockerCount > 0;
+
+  const wslRunning = system?.wsl_vm_running ?? false;
+  const wslGb = (system?.wsl_vmmem_ram_bytes ?? 0) / 1024 ** 3;
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#30363d] bg-[#161b22] px-4 py-2">
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-2 pr-1">
-          <Activity className="h-4 w-4 text-[#58a6ff]" />
-          <span className="text-sm font-semibold tracking-tight text-[#e6edf3]">
-            BareTask
+    <header className="topbar">
+      <div className="topbar-left">
+        <div className="topbar-cell brand-cell">
+          <span className="brand-name">BareTask</span>
+          <span className="brand-sep">·</span>
+          <h1 className="view-title">{VIEW_TITLES[activeView]}</h1>
+        </div>
+
+        <div className="topbar-cell cadence-cell" title={`Poll interval: ${pollMs} ms`}>
+          <span className={`cadence-bars ${tickPulse ? "tick" : ""}`} aria-hidden="true">
+            <span />
+            <span />
+            <span />
           </span>
+          <span className="tabular">{pollLabel}</span>
         </div>
 
-        <div className="flex items-center gap-2 rounded border border-[#30363d] bg-[#0d1117] px-2.5 py-1">
-          <div className="flex flex-col">
-            <span className="text-[10px] uppercase tracking-wider text-[#8b949e]">
-              CPU
-            </span>
-            <span className="tabular-nums text-xs font-semibold text-[#58a6ff]">
-              {formatPercent(cpuPct)}
+        <div className="topbar-cell tele-hide-sm">
+          <div className="tele-stack">
+            <span className="tele-k">CPU</span>
+            <span className="tele-v accent tabular">{formatPercent(cpuPct)}</span>
+          </div>
+          <SteppedCpuMeter values={cpuHistory} />
+        </div>
+
+        <div className="topbar-cell tele-hide-sm">
+          <div className="tele-stack">
+            <span className="tele-k">Memory</span>
+            <span className="tele-v tabular">
+              {ramUsedGb.toFixed(1)}{" "}
+              <span className="tele-sub">/ {ramTotalGb > 0 ? ramTotalGb.toFixed(0) : "—"} GB</span>
             </span>
           </div>
-          <Sparkline
-            values={cpuHistory}
-            stroke="#58a6ff"
-            fill="rgba(88, 166, 255, 0.14)"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 rounded border border-[#30363d] bg-[#0d1117] px-2.5 py-1">
-          <div className="flex flex-col">
-            <span className="text-[10px] uppercase tracking-wider text-[#8b949e]">
-              RAM ({formatPercent(ramPct)})
-            </span>
-            <span className="tabular-nums text-xs font-semibold text-[#3fb950]">
-              {formatBytes(ramUsed)} / {formatBytes(ramTotal)}
-            </span>
+          <div className="razor-scale" aria-hidden="true">
+            <div className="razor-track">
+              <div className="razor-fill" style={{ width: `${ramRatio.toFixed(0)}%` }} />
+            </div>
+            <div className="razor-ticks">
+              <i />
+              <i />
+              <i />
+              <i />
+              <i />
+            </div>
           </div>
-          <Sparkline
-            values={ramHistory}
-            stroke="#3fb950"
-            fill="rgba(63, 185, 80, 0.14)"
-          />
         </div>
 
-        <div className="hidden items-center gap-2 rounded border border-[#30363d] bg-[#0d1117] px-2.5 py-1 lg:flex">
-          <HardDrive className="h-3.5 w-3.5 text-[#8b949e]" />
-          <div className="flex flex-col">
-            <span className="text-[10px] uppercase tracking-wider text-[#8b949e]">
-              Disk R / W
-            </span>
-            <span className="tabular-nums text-xs text-[#e6edf3]">
-              {formatBytesPerSec(system?.disk_read_bps ?? 0)} /{" "}
-              {formatBytesPerSec(system?.disk_write_bps ?? 0)}
+        <div className="topbar-cell disk-cell tele-hide-sm">
+          <div className="tele-stack">
+            <span className="tele-k">Disk I/O</span>
+            <span className="tele-v tabular">
+              {diskReadMb.toFixed(1)} <span className="tele-sub">/</span>{" "}
+              {diskWriteMb.toFixed(1)} <span className="tele-sub">MB/s</span>
             </span>
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
-        <div
-          className={`flex items-center gap-1.5 rounded border px-2 py-1 text-xs ${
-            system?.docker_running_count !== null &&
-            system?.docker_running_count !== undefined
-              ? "border-[#58a6ff]/40 bg-[#58a6ff]/10 text-[#58a6ff]"
-              : "border-[#30363d] bg-[#0d1117] text-[#8b949e]"
-          }`}
-          title="Docker Engine status"
-        >
-          <Container className="h-3.5 w-3.5" />
-          <span className="tabular-nums">
-            {system?.docker_running_count === null ||
-            system?.docker_running_count === undefined
-              ? "Docker: Off"
-              : `Docker: ${system.docker_running_count}`}
-          </span>
-        </div>
-
-        <div
-          className={`flex items-center gap-1.5 rounded border px-2 py-1 text-xs ${
-            system?.wsl_vm_running
-              ? "border-[#d29922]/40 bg-[#d29922]/10 text-[#d29922]"
-              : "border-[#30363d] bg-[#0d1117] text-[#8b949e]"
-          }`}
-          title="Shared WSL2 / Docker Desktop VM memory (vmmemWSL / Vmmem)"
-        >
-          <Terminal className="h-3.5 w-3.5" />
-          <span className="tabular-nums">
-            {system?.wsl_vm_running
-              ? `WSL2/Docker VM: ${formatBytes(system.wsl_vmmem_ram_bytes)}`
-              : "WSL2/Docker VM: Off"}
-          </span>
-        </div>
-
+      <div className="topbar-right">
         <button
           type="button"
-          onClick={() => setQuickBarOpen(true)}
-          className="flex items-center gap-1.5 rounded border border-[#30363d] bg-[#0d1117] px-2.5 py-1 text-xs text-[#e6edf3] transition-colors hover:border-[#58a6ff] hover:bg-[#21262d]"
-          title="Open Quick Command Palette (Ctrl+K)"
+          className={`topbar-action ${dockerActive ? "is-active" : ""}`}
+          onClick={() => onSelectView("infrastructure")}
+          title="Open Infrastructure"
         >
-          <Search className="h-3.5 w-3.5 text-[#8b949e]" />
-          <span className="hidden sm:inline">Search</span>
-          <kbd className="rounded bg-[#21262d] px-1 py-0.5 font-mono text-[10px] text-[#8b949e]">
-            Ctrl+K
-          </kbd>
+          <span className="act-k">Docker</span>
+          <span className="act-v tabular">
+            {dockerCount === null || dockerCount === undefined ? "Off" : String(dockerCount)}
+          </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setSettingsOpen(true)}
-          className="flex items-center justify-center rounded border border-[#30363d] bg-[#0d1117] p-1.5 text-[#8b949e] transition-colors hover:border-[#58a6ff] hover:text-[#e6edf3]"
-          title="Settings"
-          aria-label="Open Settings"
+          className={`topbar-action ${wslRunning ? "is-warn" : ""}`}
+          onClick={() => onSelectView("infrastructure")}
+          title="Open Infrastructure"
         >
-          <Settings className="h-3.5 w-3.5" />
+          <span className="act-k">WSL2</span>
+          <span className="act-v tabular">
+            {wslRunning ? `${wslGb.toFixed(1)} GB` : "Off"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="topbar-action topbar-cmd"
+          onClick={() => setQuickBarOpen(true)}
+        >
+          <span>Search</span>
+          <kbd>Ctrl+K</kbd>
         </button>
       </div>
     </header>

@@ -8,6 +8,8 @@ src-tauri/target/
 
 # OS / Editor / Temp
 .worktrees/
+Prototype/
+PLAN.md
 .DS_Store
 Thumbs.db
 *.log

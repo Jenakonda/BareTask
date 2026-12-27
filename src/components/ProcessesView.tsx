@@ -1,19 +1,5 @@
 import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronDown,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  GitBranch,
-  Lock,
-  Search,
-  Shield,
-  Skull,
-  X,
-} from "lucide-react";
 import { formatBytes, formatBytesPerSec, formatPercent } from "@/lib/format";
 import {
   flattenGroupedRows,
@@ -27,42 +13,74 @@ import type { ProcessCategory, ProcessSummary } from "@/types/ipc";
 
 type CategoryFilter = "all" | ProcessCategory;
 
-const CATEGORY_OPTIONS: { id: CategoryFilter; label: string }[] = [
+const CATEGORIES: { id: CategoryFilter; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "dev_runtimes", label: "Dev Runtimes" },
+  { id: "dev_runtimes", label: "Dev" },
   { id: "databases", label: "Databases" },
-  { id: "docker_wsl", label: "Docker & WSL" },
+  { id: "docker_wsl", label: "Infra" },
   { id: "browsers", label: "Browsers" },
   { id: "apps", label: "Apps" },
   { id: "system", label: "System" },
 ];
 
-const CATEGORY_BADGE: Record<ProcessCategory, { label: string; className: string }> = {
-  dev_runtimes: {
-    label: "dev",
-    className: "border-[#58a6ff]/40 bg-[#58a6ff]/10 text-[#58a6ff]",
-  },
-  databases: {
-    label: "db",
-    className: "border-[#a371f7]/40 bg-[#a371f7]/10 text-[#a371f7]",
-  },
-  docker_wsl: {
-    label: "infra",
-    className: "border-[#d29922]/40 bg-[#d29922]/10 text-[#d29922]",
-  },
-  browsers: {
-    label: "browser",
-    className: "border-[#3fb950]/40 bg-[#3fb950]/10 text-[#3fb950]",
-  },
-  apps: {
-    label: "app",
-    className: "border-[#30363d] bg-[#21262d] text-[#8b949e]",
-  },
-  system: {
-    label: "system",
-    className: "border-[#30363d] bg-[#161b22] text-[#6e7681]",
-  },
+const CLASS_META: Record<ProcessCategory, { label: string; cls: string }> = {
+  dev_runtimes: { label: "Dev", cls: "t-dev" },
+  databases: { label: "Database", cls: "t-db" },
+  docker_wsl: { label: "Infra", cls: "t-infra" },
+  browsers: { label: "Browser", cls: "t-browser" },
+  apps: { label: "App", cls: "t-app" },
+  system: { label: "System", cls: "t-system" },
 };
+
+const ROW_HEIGHT = 40;
+
+function ShieldFlag() {
+  return (
+    <svg
+      className="flag-svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="square"
+    >
+      <title>Protected system process</title>
+      <path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z" />
+    </svg>
+  );
+}
+
+function LockFlag() {
+  return (
+    <svg
+      className="flag-svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="square"
+    >
+      <title>Elevated process (limited access)</title>
+      <rect x="5" y="11" width="14" height="9" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+  );
+}
+
+function renderProcessLabel(displayLabel: string) {
+  const idx = displayLabel.indexOf(" · ");
+  if (idx === -1) {
+    return <span className="proc-text">{displayLabel}</span>;
+  }
+  const head = displayLabel.slice(0, idx + 3);
+  const rest = displayLabel.slice(idx + 3);
+  return (
+    <span className="proc-text">
+      <span className="proc-prefix">{head}</span>
+      {rest}
+    </span>
+  );
+}
 
 export function ProcessesView() {
   const system = useAppStore((s) => s.system);
@@ -71,36 +89,52 @@ export function ProcessesView() {
   const listeningOnly = useAppStore((s) => s.listeningOnly);
   const selectedProcess = useAppStore((s) => s.selectedProcess);
   const applyInitialState = useAppStore((s) => s.applyInitialState);
+  const setHideSystem = useAppStore((s) => s.setHideSystem);
   const setSelectedProcess = useAppStore((s) => s.setSelectedProcess);
   const setErrorBanner = useAppStore((s) => s.setErrorBanner);
+  const pushToast = useAppStore((s) => s.pushToast);
 
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
-  const [searchText, setSearchText] = useState("");
+  const [category, setCategory] = useState<CategoryFilter>("all");
+  const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<ProcessSortKey>("ram");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
-  const [busyPids, setBusyPids] = useState<Set<number>>(() => new Set());
+  const [busyPid, setBusyPid] = useState<number | null>(null);
 
   const scrollParentRef = useRef<HTMLDivElement>(null);
 
   const processes = system?.processes ?? [];
   const hiddenCount = system?.hidden_system_count ?? 0;
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<CategoryFilter, number> = {
+      all: processes.length,
+      dev_runtimes: 0,
+      databases: 0,
+      docker_wsl: 0,
+      browsers: 0,
+      apps: 0,
+      system: 0,
+    };
+    for (const p of processes) {
+      counts[p.category] += 1;
+    }
+    return counts;
+  }, [processes]);
+
   const filteredProcesses = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
+    const q = search.trim().toLowerCase();
     return processes.filter((p) => {
-      if (categoryFilter !== "all" && p.category !== categoryFilter) {
-        return false;
-      }
+      if (category !== "all" && p.category !== category) return false;
       if (!q) return true;
       return (
         p.display_label.toLowerCase().includes(q) ||
         p.name.toLowerCase().includes(q) ||
         String(p.pid).includes(q) ||
-        p.ports.some((port) => String(port).includes(q))
+        p.ports.some((pt) => String(pt).includes(q))
       );
     });
-  }, [processes, categoryFilter, searchText]);
+  }, [processes, category, search]);
 
   const flatRows = useMemo(() => {
     const grouped = groupAndSortProcesses(filteredProcesses, sortKey, sortDir);
@@ -110,191 +144,180 @@ export function ProcessesView() {
   const virtualizer = useVirtualizer({
     count: flatRows.length,
     getScrollElement: () => scrollParentRef.current,
-    estimateSize: () => 36,
+    estimateSize: () => ROW_HEIGHT,
     overscan: 12,
   });
 
   const handleSort = (key: ProcessSortKey) => {
     if (sortKey === key) {
-      setSortDir((prev) => (prev === "desc" ? "asc" : "desc"));
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
     } else {
       setSortKey(key);
       setSortDir(key === "name" || key === "pid" ? "asc" : "desc");
     }
   };
 
+  const toggleGroup = (groupKey: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupKey)) next.delete(groupKey);
+      else next.add(groupKey);
+      return next;
+    });
+  };
+
   const handleToggleHideSystem = async () => {
-    const nextHide = !hideSystem;
+    const next = !hideSystem;
+    setHideSystem(next);
     try {
-      const updated = await api.setUiFilters(activeView, nextHide, listeningOnly);
+      const updated = await api.setUiFilters(activeView, next, listeningOnly);
       applyInitialState(updated);
     } catch (err) {
       setErrorBanner(formatError(err));
     }
   };
 
-  const toggleGroup = (groupKey: string) => {
-    setExpandedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(groupKey)) {
-        next.delete(groupKey);
-      } else {
-        next.add(groupKey);
-      }
-      return next;
-    });
-  };
-
-  const runKillAction = async (proc: ProcessSummary, tree: boolean) => {
-    if (proc.is_protected) return;
-    setBusyPids((prev) => new Set(prev).add(proc.pid));
+  const handleKill = async (proc: ProcessSummary, tree: boolean) => {
+    setBusyPid(proc.pid);
     try {
       if (tree) {
         const report = await api.killProcessTree(proc.pid, proc.start_time);
         if (report.failed.length > 0) {
-          const summary = report.failed
-            .map((f) => `PID ${f.pid}: ${f.message} (${f.code})`)
-            .join("; ");
           setErrorBanner(
-            `Kill Tree partial failure (${report.killed_pids.length} killed, ${report.failed.length} failed): ${summary}`,
+            `Kill Tree partial failure (${report.killed_pids.length} killed, ${report.failed.length} failed): ${report.failed[0].message}`,
+          );
+        } else {
+          pushToast(
+            `Завершено дерево ${proc.display_label} (${report.killed_pids.length} процесів)`,
+            "live",
           );
         }
       } else {
         await api.killProcess(proc.pid, proc.start_time);
+        pushToast(`Завершено ${proc.display_label} (PID ${proc.pid})`, "live");
+      }
+      if (selectedProcess?.pid === proc.pid) {
+        setSelectedProcess(null);
       }
     } catch (err) {
       setErrorBanner(formatError(err));
     } finally {
-      setBusyPids((prev) => {
-        const next = new Set(prev);
-        next.delete(proc.pid);
-        return next;
-      });
+      setBusyPid(null);
     }
   };
 
-  const renderSortIcon = (key: ProcessSortKey) => {
-    if (sortKey !== key) return null;
-    return sortDir === "asc" ? (
-      <ArrowUp className="h-3 w-3" />
-    ) : (
-      <ArrowDown className="h-3 w-3" />
-    );
-  };
+  const sortLabel = (key: ProcessSortKey, label: string) =>
+    sortKey === key ? `${label} ${sortDir === "asc" ? "↑" : "↓"}` : label;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#30363d] bg-[#161b22]/60 px-4 py-2">
-        <div className="flex flex-wrap items-center gap-1">
-          {CATEGORY_OPTIONS.map((opt) => {
-            const active = categoryFilter === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setCategoryFilter(opt.id)}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                  active
-                    ? "bg-[#58a6ff]/20 text-[#58a6ff]"
-                    : "text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
+    <section className="view-panel" aria-label="Processes view">
+      {/* Flush Sub-Bar */}
+      <div className="subbar">
+        <div className="tab-strip">
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              className={`tab-item ${category === cat.id ? "active" : ""}`}
+              onClick={() => setCategory(cat.id)}
+            >
+              {cat.label} <span className="tab-num">{categoryCounts[cat.id]}</span>
+            </button>
+          ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8b949e]" />
+        <div className="subbar-right">
+          <div className="flush-search">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="square"
+            >
+              <path d="M16 16l4 4M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0" />
+            </svg>
             <input
               type="text"
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Filter name, PID, port..."
-              className="w-48 rounded border border-[#30363d] bg-[#0d1117] py-1 pl-7 pr-6 text-xs text-[#e6edf3] placeholder-[#6e7681] focus:border-[#58a6ff] focus:outline-none"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter processes, PID, port..."
+              autoComplete="off"
             />
-            {searchText && (
+            {search && (
               <button
                 type="button"
-                onClick={() => setSearchText("")}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#8b949e] hover:text-[#e6edf3]"
+                className="flush-clear"
+                onClick={() => setSearch("")}
                 aria-label="Clear filter"
               >
-                <X className="h-3 w-3" />
+                ×
               </button>
             )}
           </div>
 
           <button
             type="button"
+            className={`rocker-btn ${hideSystem ? "active" : ""}`}
             onClick={() => void handleToggleHideSystem()}
-            className={`flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-medium transition-colors ${
-              hideSystem
-                ? "border-[#58a6ff]/40 bg-[#58a6ff]/10 text-[#58a6ff]"
-                : "border-[#30363d] bg-[#0d1117] text-[#8b949e] hover:text-[#e6edf3]"
-            }`}
-            title="Toggle hiding Windows system processes"
+            title="Toggle Windows system processes"
           >
-            {hideSystem ? (
-              <EyeOff className="h-3.5 w-3.5" />
-            ) : (
-              <Eye className="h-3.5 w-3.5" />
-            )}
-            <span className="tabular-nums">Hide System ({hiddenCount})</span>
+            <span className="rocker-switch" aria-hidden="true">
+              <i />
+            </span>
+            <span className="tabular">
+              {hideSystem ? `Hide system (${hiddenCount})` : "System visible"}
+            </span>
           </button>
         </div>
       </div>
 
-      {/* Table Header */}
-      <div className="grid grid-cols-[minmax(220px,1fr)_72px_78px_72px_88px_104px_110px_138px] items-center gap-2 border-b border-[#30363d] bg-[#161b22] px-4 py-1.5 text-[11px] font-medium uppercase tracking-wider text-[#8b949e]">
-        <button
-          type="button"
-          onClick={() => handleSort("name")}
-          className="flex items-center gap-1 text-left hover:text-[#e6edf3]"
-        >
-          Process / SmartLabel {renderSortIcon("name")}
-        </button>
-        <button
-          type="button"
-          onClick={() => handleSort("pid")}
-          className="flex items-center justify-end gap-1 hover:text-[#e6edf3]"
-        >
-          PID {renderSortIcon("pid")}
-        </button>
-        <span>Category</span>
-        <button
-          type="button"
-          onClick={() => handleSort("cpu")}
-          className="flex items-center justify-end gap-1 hover:text-[#e6edf3]"
-        >
-          CPU {renderSortIcon("cpu")}
-        </button>
-        <button
-          type="button"
-          onClick={() => handleSort("ram")}
-          className="flex items-center justify-end gap-1 hover:text-[#e6edf3]"
-        >
-          RAM {renderSortIcon("ram")}
-        </button>
-        <button
-          type="button"
-          onClick={() => handleSort("disk")}
-          className="flex items-center justify-end gap-1 hover:text-[#e6edf3]"
-        >
-          Disk I/O {renderSortIcon("disk")}
-        </button>
-        <span>Ports</span>
-        <span className="text-right">Actions</span>
-      </div>
+      {/* Table Container */}
+      <div ref={scrollParentRef} className="table-scroll">
+        <div className="table-head proc-grid">
+          <button
+            type="button"
+            className={`sort-btn ${sortKey === "name" ? "sorted" : ""}`}
+            onClick={() => handleSort("name")}
+          >
+            {sortLabel("name", "Process")}
+          </button>
+          <button
+            type="button"
+            className={`sort-btn right ${sortKey === "pid" ? "sorted" : ""}`}
+            onClick={() => handleSort("pid")}
+          >
+            {sortLabel("pid", "PID")}
+          </button>
+          <span>Category</span>
+          <button
+            type="button"
+            className={`sort-btn right ${sortKey === "cpu" ? "sorted" : ""}`}
+            onClick={() => handleSort("cpu")}
+          >
+            {sortLabel("cpu", "CPU")}
+          </button>
+          <button
+            type="button"
+            className={`sort-btn right ${sortKey === "ram" ? "sorted" : ""}`}
+            onClick={() => handleSort("ram")}
+          >
+            {sortLabel("ram", "Memory")}
+          </button>
+          <button
+            type="button"
+            className={`sort-btn right ${sortKey === "disk" ? "sorted" : ""}`}
+            onClick={() => handleSort("disk")}
+          >
+            {sortLabel("disk", "Disk I/O")}
+          </button>
+          <span>Ports</span>
+          <span className="right">Actions</span>
+        </div>
 
-      {/* Virtualized Body */}
-      <div ref={scrollParentRef} className="flex-1 overflow-auto">
         {flatRows.length === 0 ? (
-          <div className="flex h-40 items-center justify-center text-xs text-[#8b949e]">
-            {system ? "No matching processes." : "Waiting for system snapshot..."}
+          <div className="empty-state">
+            {system ? "Немає процесів за поточним фільтром." : "Завантаження процесів..."}
           </div>
         ) : (
           <div
@@ -306,13 +329,18 @@ export function ProcessesView() {
           >
             {virtualizer.getVirtualItems().map((vRow) => {
               const row = flatRows[vRow.index];
+
               if (row.kind === "group") {
-                const { group } = row;
-                const isExpanded = expandedGroups.has(group.groupKey);
-                const badge = CATEGORY_BADGE[group.category];
+                const g = row.group;
+                const expanded = expandedGroups.has(g.groupKey);
+                const meta = CLASS_META[g.category];
+                const cpuW = Math.min(100, (g.cpu_pct / 40) * 100);
+                const ramW = Math.min(100, (g.ram_bytes / (4 * 1024 ** 3)) * 100);
+
                 return (
                   <div
-                    key={`group:${group.groupKey}`}
+                    key={`g:${g.groupKey}`}
+                    className="proc-row proc-grid group-row"
                     style={{
                       position: "absolute",
                       top: 0,
@@ -321,86 +349,79 @@ export function ProcessesView() {
                       height: `${vRow.size}px`,
                       transform: `translateY(${vRow.start}px)`,
                     }}
-                    onClick={() => toggleGroup(group.groupKey)}
-                    className="grid cursor-pointer grid-cols-[minmax(220px,1fr)_72px_78px_72px_88px_104px_110px_138px] items-center gap-2 border-b border-[#30363d]/60 bg-[#161b22]/40 px-4 text-xs hover:bg-[#21262d]/70"
+                    onClick={() => toggleGroup(g.groupKey)}
                   >
-                    <div className="flex min-w-0 items-center gap-1.5 font-medium text-[#e6edf3]">
-                      {isExpanded ? (
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8b949e]" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8b949e]" />
-                      )}
-                      <span className="truncate">{group.name}</span>
-                      <span className="shrink-0 rounded bg-[#21262d] px-1.5 py-0.5 font-mono text-[10px] text-[#8b949e]">
-                        {group.count}
+                    <div className="name-cell">
+                      <span className={`caret-mark ${expanded ? "open" : ""}`}>
+                        {expanded ? "−" : "+"}
                       </span>
+                      <span className="proc-text">{g.name}</span>
+                      <span className="group-count">({g.count})</span>
                     </div>
-                    <span className="tabular-nums text-right font-mono text-[#6e7681]">
+                    <span className="mono right" style={{ color: "var(--ink-faint)" }}>
                       —
                     </span>
                     <div>
-                      <span
-                        className={`inline-block rounded border px-1.5 py-0.5 text-[10px] ${badge.className}`}
-                      >
-                        {badge.label}
-                      </span>
+                      <span className={`cat-tag ${meta.cls}`}>{meta.label}</span>
                     </div>
-                    <span className="tabular-nums text-right text-[#e6edf3]">
-                      {formatPercent(group.cpu_pct)}
+                    <div className="metric-cell">
+                      <span className={`tabular ${g.cpu_pct >= 20 ? "metric-hot" : ""}`}>
+                        {formatPercent(g.cpu_pct)}
+                      </span>
+                      <div className="vernier-bar">
+                        <div
+                          className={`vernier-fill ${g.cpu_pct >= 20 ? "hot" : ""}`}
+                          style={{ width: `${cpuW}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="metric-cell">
+                      <span className="tabular">{formatBytes(g.ram_bytes)}</span>
+                      <div className="vernier-bar">
+                        <div className="vernier-fill mem" style={{ width: `${ramW}%` }} />
+                      </div>
+                    </div>
+                    <span
+                      className="mono right tabular"
+                      style={{ color: "var(--ink-muted)", fontSize: "11px" }}
+                    >
+                      {formatBytesPerSec(g.disk_read_bps + g.disk_write_bps)}
                     </span>
-                    <span className="tabular-nums text-right text-[#e6edf3]">
-                      {formatBytes(group.ram_bytes)}
-                    </span>
-                    <span className="tabular-nums text-right text-[#8b949e]">
-                      {formatBytesPerSec(group.disk_read_bps + group.disk_write_bps)}
-                    </span>
-                    <div className="flex items-center gap-1 overflow-hidden">
-                      {group.ports.slice(0, 3).map((port) => (
-                        <span
-                          key={port}
-                          className="rounded bg-[#21262d] px-1 py-0.5 font-mono text-[10px] text-[#58a6ff]"
-                        >
-                          :{port}
-                        </span>
-                      ))}
-                      {group.ports.length > 3 && (
-                        <span className="text-[10px] text-[#8b949e]">
-                          +{group.ports.length - 3}
-                        </span>
+                    <div className="port-list">
+                      {g.ports.length > 0 ? (
+                        g.ports.slice(0, 2).map((pt) => (
+                          <span key={pt} className="port-num">
+                            {pt}
+                          </span>
+                        ))
+                      ) : (
+                        <span style={{ color: "var(--ink-faint)" }}>—</span>
                       )}
                     </div>
-                    <div className="flex justify-end gap-1">
-                      <button
-                        type="button"
-                        disabled
-                        className="rounded border border-[#30363d]/50 px-1.5 py-0.5 text-[11px] text-[#484f58]"
-                        title="Expand group to kill individual processes"
-                      >
-                        Kill
-                      </button>
-                      <button
-                        type="button"
-                        disabled
-                        className="rounded border border-[#30363d]/50 px-1.5 py-0.5 text-[11px] text-[#484f58]"
-                        title="Expand group to kill individual process trees"
-                      >
-                        Tree
-                      </button>
+                    <div className="row-actions">
+                      <span style={{ fontSize: "11px", color: "var(--ink-muted)" }}>
+                        {expanded ? "Collapse" : "Expand"}
+                      </span>
                     </div>
                   </div>
                 );
               }
 
-              const { process: proc, isChild } = row;
+              const p = row.process;
+              const meta = CLASS_META[p.category];
               const isSelected =
-                selectedProcess?.pid === proc.pid &&
-                selectedProcess?.start_time === proc.start_time;
-              const isBusy = busyPids.has(proc.pid);
-              const badge = CATEGORY_BADGE[proc.category];
+                selectedProcess?.pid === p.pid &&
+                selectedProcess?.start_time === p.start_time;
+              const cpuW = Math.min(100, (p.cpu_pct / 30) * 100);
+              const ramW = Math.min(100, (p.ram_bytes / (3 * 1024 ** 3)) * 100);
+              const disabled = p.is_protected || busyPid === p.pid;
 
               return (
                 <div
-                  key={`proc:${proc.pid}:${proc.start_time}`}
+                  key={`p:${p.pid}:${p.start_time}`}
+                  className={`proc-row proc-grid ${row.isChild ? "child-row" : ""} ${
+                    isSelected ? "selected" : ""
+                  }`}
                   style={{
                     position: "absolute",
                     top: 0,
@@ -410,111 +431,88 @@ export function ProcessesView() {
                     transform: `translateY(${vRow.start}px)`,
                   }}
                   onClick={() =>
-                    setSelectedProcess({ pid: proc.pid, start_time: proc.start_time })
+                    setSelectedProcess({ pid: p.pid, start_time: p.start_time })
                   }
-                  className={`grid cursor-pointer grid-cols-[minmax(220px,1fr)_72px_78px_72px_88px_104px_110px_138px] items-center gap-2 border-b border-[#30363d]/40 px-4 text-xs transition-colors ${
-                    isSelected
-                      ? "bg-[#58a6ff]/15"
-                      : "hover:bg-[#21262d]/50"
-                  }`}
                 >
-                  <div
-                    className={`flex min-w-0 items-center gap-1.5 ${
-                      isChild ? "pl-5" : ""
-                    }`}
-                  >
-                    {proc.is_protected && (
-                      <span title="Protected process">
-                        <Shield className="h-3.5 w-3.5 shrink-0 text-[#d29922]" />
-                      </span>
-                    )}
-                    {proc.access_limited && !proc.is_protected && (
-                      <span title="Limited access (elevated process)">
-                        <Lock className="h-3 w-3 shrink-0 text-[#8b949e]" />
-                      </span>
-                    )}
-                    <span
-                      className="truncate font-medium text-[#e6edf3]"
-                      title={proc.display_label}
-                    >
-                      {proc.display_label}
-                    </span>
+                  <div className={`name-cell ${row.isChild ? "child-indent" : ""}`}>
+                    {p.is_protected ? (
+                      <ShieldFlag />
+                    ) : p.access_limited ? (
+                      <LockFlag />
+                    ) : null}
+                    {renderProcessLabel(p.display_label)}
                   </div>
-
-                  <span className="tabular-nums text-right font-mono text-[#8b949e]">
-                    {proc.pid}
-                  </span>
-
-                  <div>
-                    <span
-                      className={`inline-block rounded border px-1.5 py-0.5 text-[10px] ${badge.className}`}
-                    >
-                      {badge.label}
-                    </span>
-                  </div>
-
                   <span
-                    className={`tabular-nums text-right ${
-                      proc.cpu_pct >= 25 ? "font-semibold text-[#f85149]" : "text-[#e6edf3]"
-                    }`}
+                    className="mono right tabular"
+                    style={{ color: "var(--ink-muted)", fontSize: "11.5px" }}
                   >
-                    {formatPercent(proc.cpu_pct)}
+                    {p.pid}
                   </span>
-
-                  <span className="tabular-nums text-right text-[#e6edf3]">
-                    {formatBytes(proc.ram_bytes)}
+                  <div>
+                    <span className={`cat-tag ${meta.cls}`}>{meta.label}</span>
+                  </div>
+                  <div className="metric-cell">
+                    <span className={`tabular ${p.cpu_pct >= 10 ? "metric-hot" : ""}`}>
+                      {formatPercent(p.cpu_pct)}
+                    </span>
+                    <div className="vernier-bar">
+                      <div
+                        className={`vernier-fill ${p.cpu_pct >= 10 ? "hot" : ""}`}
+                        style={{ width: `${cpuW}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="metric-cell">
+                    <span className="tabular">{formatBytes(p.ram_bytes)}</span>
+                    <div className="vernier-bar">
+                      <div className="vernier-fill mem" style={{ width: `${ramW}%` }} />
+                    </div>
+                  </div>
+                  <span
+                    className="mono right tabular"
+                    style={{ color: "var(--ink-muted)", fontSize: "11px" }}
+                  >
+                    {formatBytesPerSec(p.disk_read_bps + p.disk_write_bps)}
                   </span>
-
-                  <span className="tabular-nums text-right text-[#8b949e]">
-                    {formatBytesPerSec(proc.disk_read_bps + proc.disk_write_bps)}
-                  </span>
-
-                  <div className="flex items-center gap-1 overflow-hidden">
-                    {proc.ports.slice(0, 3).map((port) => (
-                      <span
-                        key={port}
-                        className="rounded bg-[#21262d] px-1 py-0.5 font-mono text-[10px] text-[#58a6ff]"
-                      >
-                        :{port}
-                      </span>
-                    ))}
-                    {proc.ports.length > 3 && (
-                      <span className="text-[10px] text-[#8b949e]">
-                        +{proc.ports.length - 3}
-                      </span>
+                  <div className="port-list">
+                    {p.ports.length > 0 ? (
+                      <>
+                        {p.ports.slice(0, 2).map((pt) => (
+                          <span key={pt} className="port-num">
+                            {pt}
+                          </span>
+                        ))}
+                        {p.ports.length > 2 && (
+                          <span style={{ color: "var(--ink-muted)" }}>
+                            +{p.ports.length - 2}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span style={{ color: "var(--ink-faint)" }}>—</span>
                     )}
                   </div>
-
-                  <div
-                    className="flex justify-end gap-1"
-                    onClick={(e) => e.stopPropagation()}
-                  >
+                  <div className="row-actions">
                     <button
                       type="button"
-                      disabled={proc.is_protected || isBusy}
-                      onClick={() => void runKillAction(proc, false)}
-                      className="flex items-center gap-1 rounded border border-[#f85149]/40 bg-[#f85149]/10 px-1.5 py-0.5 text-[11px] text-[#f85149] transition-colors hover:bg-[#f85149]/20 disabled:cursor-not-allowed disabled:border-[#30363d]/50 disabled:bg-transparent disabled:text-[#484f58]"
-                      title={
-                        proc.is_protected
-                          ? "Protected process cannot be killed"
-                          : "Kill process"
-                      }
+                      className="btn btn-xs btn-kill"
+                      disabled={disabled}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleKill(p, false);
+                      }}
                     >
-                      <Skull className="h-3 w-3" />
                       Kill
                     </button>
                     <button
                       type="button"
-                      disabled={proc.is_protected || isBusy}
-                      onClick={() => void runKillAction(proc, true)}
-                      className="flex items-center gap-1 rounded border border-[#d29922]/40 bg-[#d29922]/10 px-1.5 py-0.5 text-[11px] text-[#d29922] transition-colors hover:bg-[#d29922]/20 disabled:cursor-not-allowed disabled:border-[#30363d]/50 disabled:bg-transparent disabled:text-[#484f58]"
-                      title={
-                        proc.is_protected
-                          ? "Protected process cannot be killed"
-                          : "Kill process tree (top-down)"
-                      }
+                      className="btn btn-xs btn-tree"
+                      disabled={disabled}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleKill(p, true);
+                      }}
                     >
-                      <GitBranch className="h-3 w-3" />
                       Tree
                     </button>
                   </div>
@@ -524,6 +522,6 @@ export function ProcessesView() {
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }

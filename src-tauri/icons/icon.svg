@@ -1,6 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#0d1117"/>
-  <rect x="24" y="24" width="464" height="464" rx="76" fill="none" stroke="#30363d" stroke-width="16"/>
-  <path d="M88 280 H164 L208 148 L272 364 L324 224 L360 280 H424" fill="none" stroke="#58a6ff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="424" cy="280" r="18" fill="#3fb950"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="BareTask icon">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#25282E"/>
+      <stop offset="100%" stop-color="#17191D"/>
+    </linearGradient>
+    <linearGradient id="chamfer" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#565B66"/>
+      <stop offset="45%" stop-color="#30333B"/>
+      <stop offset="100%" stop-color="#202227"/>
+    </linearGradient>
+    <linearGradient id="orange-enamel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F27E3E"/>
+      <stop offset="100%" stop-color="#D95E1D"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Anodized graphite squircle plate -->
+  <rect x="28" y="28" width="456" height="456" rx="112" fill="url(#plate)"/>
+  <!-- Machined chamfer edge -->
+  <rect x="30" y="30" width="452" height="452" rx="110" fill="none" stroke="url(#chamfer)" stroke-width="5"/>
+
+  <!-- Subtle dark recessed wells for bars -->
+  <!-- Top bar: medium titanium-slate with right-edge notch -->
+  <path d="M120 132 H326 V154 H316 V168 H326 V190 H120 Z" fill="#111316"/>
+  <path d="M126 138 H320 V152 H310 V170 H320 V184 H126 Z" fill="#464B55"/>
+  <rect x="126" y="138" width="194" height="3" fill="#636976" opacity="0.55"/>
+
+  <!-- Middle bar: active isolated bare task (signal vermilion with 45-deg cutaway) -->
+  <path d="M120 220 H396 V266 L360 296 H120 Z" fill="#111316"/>
+  <path d="M126 226 H390 V262 L357 290 H126 Z" fill="url(#orange-enamel)"/>
+  <rect x="126" y="226" width="264" height="3.5" fill="#FFA878" opacity="0.5"/>
+
+  <!-- Bottom bar: short-medium recessed titanium-slate -->
+  <rect x="120" y="324" width="174" height="62" fill="#111316"/>
+  <rect x="126" y="330" width="162" height="50" fill="#32363F"/>
+  <rect x="126" y="330" width="162" height="3" fill="#4C525E" opacity="0.55"/>
 </svg>

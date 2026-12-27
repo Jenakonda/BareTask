@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AlertTriangle, Cpu, Network, Server, X } from "lucide-react";
+import baretaskIconUrl from "@/assets/baretask-icon.svg";
 import { HeaderStrip } from "@/components/HeaderStrip";
 import { InfrastructureView } from "@/components/InfrastructureView";
 import { PortsAndLocksView } from "@/components/PortsAndLocksView";
@@ -18,15 +18,10 @@ import {
 import { useAppStore } from "@/store/useAppStore";
 import type { ActiveView } from "@/types/ipc";
 
-const TABS: { id: ActiveView; label: string; icon: typeof Cpu }[] = [
-  { id: "processes", label: "Processes", icon: Cpu },
-  { id: "ports", label: "Ports & Locks", icon: Network },
-  { id: "infrastructure", label: "Infrastructure", icon: Server },
-];
-
 export default function App() {
   const {
     system,
+    config,
     activeView,
     hideSystem,
     listeningOnly,
@@ -34,6 +29,7 @@ export default function App() {
     settingsOpen,
     selectedProcess,
     errorBanner,
+    toasts,
     applyInitialState,
     setSystem,
     setPorts,
@@ -113,15 +109,18 @@ export default function App() {
     setSettingsOpen,
   ]);
 
-  const handleSelectTab = async (view: ActiveView) => {
-    setActiveView(view);
-    try {
-      const updated = await api.setUiFilters(view, hideSystem, listeningOnly);
-      applyInitialState(updated);
-    } catch (err) {
-      setErrorBanner(formatError(err));
-    }
-  };
+  const handleSelectView = useCallback(
+    async (view: ActiveView) => {
+      setActiveView(view);
+      try {
+        const updated = await api.setUiFilters(view, hideSystem, listeningOnly);
+        applyInitialState(updated);
+      } catch (err) {
+        setErrorBanner(formatError(err));
+      }
+    },
+    [applyInitialState, hideSystem, listeningOnly, setActiveView, setErrorBanner],
+  );
 
   const handleDismissTrayError = async () => {
     try {
@@ -135,90 +134,196 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#0d1117] text-[#e6edf3]">
-      <HeaderStrip />
-
-      {system?.shortcut_error && (
-        <div className="flex items-center gap-2 border-b border-[#d29922]/40 bg-[#d29922]/10 px-4 py-2 text-xs text-[#d29922]">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-          <span className="flex-1">{system.shortcut_error}</span>
+    <div className="app-shell">
+      {/* 50px Navigation Rail */}
+      <aside className="icon-rail" aria-label="Primary navigation">
+        <div className="rail-top">
           <button
             type="button"
+            className="rail-brand"
+            onClick={() => void handleSelectView("processes")}
+            title="BareTask"
+            aria-label="BareTask"
+          >
+            <img src={baretaskIconUrl} alt="BareTask" />
+          </button>
+
+          <button
+            type="button"
+            className={`rail-btn ${activeView === "processes" ? "active" : ""}`}
+            onClick={() => void handleSelectView("processes")}
+            data-tooltip="Processes"
+            aria-label="Processes"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="square"
+            >
+              <path d="M4 6h11M4 12h16M4 18h8" />
+              <rect x="17" y="16" width="3" height="3" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            className={`rail-btn ${activeView === "ports" ? "active" : ""}`}
+            onClick={() => void handleSelectView("ports")}
+            data-tooltip="Ports & Locks"
+            aria-label="Ports and Locks"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="square"
+            >
+              <path d="M4 7h6M14 7h6M4 17h6M14 17h6M10 7l4 10M14 7l-4 10" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            className={`rail-btn ${activeView === "infrastructure" ? "active" : ""}`}
+            onClick={() => void handleSelectView("infrastructure")}
+            data-tooltip="Infrastructure"
+            aria-label="Infrastructure"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="square"
+            >
+              <rect x="3" y="4" width="18" height="6" />
+              <rect x="3" y="14" width="18" height="6" />
+              <path d="M7 7h2M7 17h2M12 7h5M12 17h5" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="rail-bottom">
+          <button
+            type="button"
+            className="rail-btn"
+            onClick={() => setQuickBarOpen(true)}
+            data-tooltip="Command Palette (Ctrl+K)"
+            aria-label="Open Command Palette"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="square"
+            >
+              <path d="M5 7l5 5-5 5M12 17h7" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            className="rail-btn"
             onClick={() => setSettingsOpen(true)}
-            className="rounded border border-[#d29922]/40 px-2 py-0.5 text-[11px] hover:bg-[#d29922]/20"
+            data-tooltip="Settings"
+            aria-label="Open Settings"
           >
-            Reassign Hotkey
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="square"
+            >
+              <path d="M4 7h8M16 7h4M4 17h4M12 17h8M4 12h16" />
+              <rect x="12" y="5" width="4" height="4" />
+              <rect x="8" y="15" width="4" height="4" />
+            </svg>
           </button>
         </div>
-      )}
+      </aside>
 
-      {system?.tray_error && (
-        <div className="flex items-center gap-2 border-b border-[#f85149]/40 bg-[#f85149]/10 px-4 py-2 text-xs text-[#f85149]">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-          <span className="flex-1">{system.tray_error}</span>
-          <button
-            type="button"
-            onClick={() => void handleDismissTrayError()}
-            className="rounded p-0.5 hover:bg-[#f85149]/20"
-            aria-label="Dismiss tray error"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+      {/* Main Frame */}
+      <div className="main-frame">
+        <HeaderStrip onSelectView={(v) => void handleSelectView(v)} />
+
+        {system?.shortcut_error && (
+          <div className="alert-band warn">
+            <div>
+              <span className="alert-band-label">Shortcut</span>
+              <span>{system.shortcut_error}</span>
+            </div>
+          </div>
+        )}
+
+        {system?.tray_error && (
+          <div className="alert-band">
+            <div>
+              <span className="alert-band-label">Tray</span>
+              <span>{system.tray_error}</span>
+            </div>
+            <button
+              type="button"
+              className="btn-close"
+              onClick={() => void handleDismissTrayError()}
+              aria-label="Dismiss tray error"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        {errorBanner && (
+          <div className="alert-band">
+            <div>
+              <span className="alert-band-label">Error</span>
+              <span>{errorBanner}</span>
+            </div>
+            <button
+              type="button"
+              className="btn-close"
+              onClick={() => setErrorBanner(null)}
+              aria-label="Dismiss error"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
+        <div className="workspace-body">
+          <main className="view-stage">
+            {activeView === "processes" && <ProcessesView />}
+            {activeView === "ports" && <PortsAndLocksView />}
+            {activeView === "infrastructure" && <InfrastructureView />}
+          </main>
+
+          {selectedProcess && <ProcessDetailsPanel />}
         </div>
-      )}
 
-      {errorBanner && (
-        <div className="flex items-center gap-2 border-b border-[#f85149]/40 bg-[#f85149]/10 px-4 py-2 text-xs text-[#f85149]">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-          <span className="flex-1">{errorBanner}</span>
-          <button
-            type="button"
-            onClick={() => setErrorBanner(null)}
-            className="rounded p-0.5 hover:bg-[#f85149]/20"
-            aria-label="Dismiss error"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+        <footer className="bottom-strip">
+          <span>
+            Hotkey <kbd>{config?.global_shortcut ?? "Ctrl+Alt+P"}</kbd> · Tray idle teardown 30s
+          </span>
+          <span>
+            <kbd>Ctrl+K</kbd> Search · <kbd>Esc</kbd> Close to tray
+          </span>
+        </footer>
+      </div>
 
-      <nav className="flex items-center justify-between border-b border-[#30363d] bg-[#161b22] px-4">
-        <div className="flex items-center gap-1">
-          {TABS.map(({ id, label, icon: Icon }) => {
-            const isActive = activeView === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => void handleSelectTab(id)}
-                className={`flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
-                  isActive
-                    ? "border-[#58a6ff] text-[#e6edf3]"
-                    : "border-transparent text-[#8b949e] hover:text-[#e6edf3]"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        <span className="hidden font-mono text-[11px] text-[#6e7681] sm:inline">
-          Esc → Close Panel / Minimize to Tray
-        </span>
-      </nav>
-
-      <main className="flex flex-1 overflow-hidden">
-        <div className="flex-1 overflow-hidden">
-          {activeView === "processes" && <ProcessesView />}
-          {activeView === "ports" && <PortsAndLocksView />}
-          {activeView === "infrastructure" && <InfrastructureView />}
-        </div>
-        <ProcessDetailsPanel />
-      </main>
-
-      <QuickCommandBar />
+      <QuickCommandBar onNavigateView={(v) => void handleSelectView(v)} />
       <SettingsModal />
+
+      <div className="toast-container" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.kind}`}>
+            {t.message}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

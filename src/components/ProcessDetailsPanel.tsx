@@ -1,63 +1,94 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import {
-  Check,
-  Copy,
-  ExternalLink,
-  FolderOpen,
-  GitBranch,
-  KeyRound,
-  RefreshCw,
-  Shield,
-  Skull,
-  X,
-} from "lucide-react";
-import { formatProcessMarkdown } from "@/lib/format";
+import { formatBytes, formatPercent, formatProcessMarkdown } from "@/lib/format";
 import { api, formatError } from "@/lib/tauri";
 import { useAppStore } from "@/store/useAppStore";
-import type { ProcessDetails, ProcessEnvResult } from "@/types/ipc";
+import type { ProcessCategory, ProcessDetails, ProcessEnvResult } from "@/types/ipc";
+
+const CATEGORY_LABELS: Record<ProcessCategory, string> = {
+  dev_runtimes: "Dev",
+  databases: "Database",
+  docker_wsl: "Infra",
+  browsers: "Browser",
+  apps: "App",
+  system: "System",
+};
+
+function RedactedText({ text }: { text: string }) {
+  const parts = text.split("[REDACTED]");
+  if (parts.length === 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, idx) => (
+        <Fragment key={idx}>
+          {part}
+          {idx < parts.length - 1 && (
+            <span className="redact-stamp">[REDACTED]</span>
+          )}
+        </Fragment>
+      ))}
+    </>
+  );
+}
 
 export function ProcessDetailsPanel() {
   const selectedProcess = useAppStore((s) => s.selectedProcess);
   const system = useAppStore((s) => s.system);
   const setSelectedProcess = useAppStore((s) => s.setSelectedProcess);
   const setErrorBanner = useAppStore((s) => s.setErrorBanner);
+  const pushToast = useAppStore((s) => s.pushToast);
 
   const [details, setDetails] = useState<ProcessDetails | null>(null);
   const [loading, setLoading] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [envResult, setEnvResult] = useState<ProcessEnvResult | null>(null);
   const [envLoading, setEnvLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [actionBusy, setActionBusy] = useState(false);
+  const [killing, setKilling] = useState(false);
 
-  const loadDetails = useCallback(async (pid: number, startTime: number) => {
-    setLoading(true);
-    setLocalError(null);
-    setEnvResult(null);
-    try {
-      const res = await api.getProcessDetails(pid, startTime);
-      setDetails(res);
-    } catch (err) {
-      setDetails(null);
-      setLocalError(formatError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const pid = selectedProcess?.pid;
+  const startTime = selectedProcess?.start_time;
 
   useEffect(() => {
-    if (!selectedProcess) {
-      setDetails(null);
-      setEnvResult(null);
-      setLocalError(null);
-      return;
-    }
-    void loadDetails(selectedProcess.pid, selectedProcess.start_time);
-  }, [selectedProcess, loadDetails]);
+    if (pid === undefined || startTime === undefined) return;
+    let cancelled = false;
+    setLoading(true);
+    setLoadError(null);
+    setEnvResult(null);
+
+    api
+      .getProcessDetails(pid, startTime)
+      .then((res) => {
+        if (!cancelled) setDetails(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDetails(null);
+          setLoadError(formatError(err));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pid, startTime]);
 
   if (!selectedProcess) return null;
+
+  const liveSummary = system?.processes.find(
+    (p) => p.pid === selectedProcess.pid && p.start_time === selectedProcess.start_time,
+  );
+
+  const jumpToPid = (targetPid: number) => {
+    const target = system?.processes.find((p) => p.pid === targetPid);
+    if (target) {
+      setSelectedProcess({ pid: target.pid, start_time: target.start_time });
+    } else {
+      pushToast(`Процес PID ${targetPid} прихований або завершений`, "warn");
+    }
+  };
 
   const handleLoadEnv = async () => {
     setEnvLoading(true);
@@ -67,6 +98,7 @@ export function ProcessDetailsPanel() {
         selectedProcess.start_time,
       );
       setEnvResult(res);
+      pushToast("Змінні середовища завантажено із маскуванням секретів", "live");
     } catch (err) {
       setErrorBanner(formatError(err));
     } finally {
@@ -78,8 +110,7 @@ export function ProcessDetailsPanel() {
     if (!details) return;
     try {
       await writeText(formatProcessMarkdown(details));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      pushToast("Дані процесу скопійовано у Markdown", "live");
     } catch (err) {
       setErrorBanner(formatError(err));
     }
@@ -93,135 +124,149 @@ export function ProcessDetailsPanel() {
     }
   };
 
+  const handleOpenPort = async (port: number) => {
+    try {
+      await api.openLocalhostUrl(port);
+    } catch (err) {
+      setErrorBanner(formatError(err));
+    }
+  };
+
   const handleKill = async (tree: boolean) => {
-    if (!details || details.is_protected) return;
-    setActionBusy(true);
+    if (!details) return;
+    setKilling(true);
     try {
       if (tree) {
         const report = await api.killProcessTree(details.pid, details.start_time);
         if (report.failed.length > 0) {
           setErrorBanner(
-            `Kill Tree partial failure: ${report.failed.map((f) => `PID ${f.pid} (${f.code})`).join(", ")}`,
+            `Kill Tree partial failure (${report.killed_pids.length} killed, ${report.failed.length} failed): ${report.failed[0].message}`,
+          );
+        } else {
+          pushToast(
+            `Завершено дерево ${details.display_label} (${report.killed_pids.length} процесів)`,
+            "live",
           );
         }
       } else {
         await api.killProcess(details.pid, details.start_time);
+        pushToast(`Завершено ${details.display_label} (PID ${details.pid})`, "live");
       }
       setSelectedProcess(null);
     } catch (err) {
       setErrorBanner(formatError(err));
     } finally {
-      setActionBusy(false);
+      setKilling(false);
     }
   };
 
-  const selectRelatedPid = (pid: number) => {
-    const found = system?.processes.find((p) => p.pid === pid);
-    if (found) {
-      setSelectedProcess({ pid: found.pid, start_time: found.start_time });
-    }
-  };
+  const parentSummary =
+    details?.parent_pid !== null && details?.parent_pid !== undefined
+      ? system?.processes.find((p) => p.pid === details.parent_pid)
+      : undefined;
 
   return (
-    <aside className="flex h-full w-[420px] shrink-0 flex-col border-l border-[#30363d] bg-[#161b22]">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-2 border-b border-[#30363d] px-4 py-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            {details?.is_protected && (
-              <Shield className="h-4 w-4 shrink-0 text-[#d29922]" />
-            )}
-            <h2 className="truncate text-sm font-semibold text-[#e6edf3]">
-              {details?.display_label ?? `PID ${selectedProcess.pid}`}
-            </h2>
-          </div>
-          <p className="mt-0.5 font-mono text-[11px] text-[#8b949e]">
-            {details ? `${details.name} · ${details.category}` : "Loading details..."}
+    <aside className="inspector-drawer" aria-label="Process details">
+      <div className="insp-head">
+        <div style={{ minWidth: 0 }}>
+          <h2 className="insp-title">
+            {details?.display_label ?? liveSummary?.display_label ?? `PID ${selectedProcess.pid}`}
+          </h2>
+          <p className="insp-sub">
+            {details
+              ? `${details.name} · ${CATEGORY_LABELS[details.category]}`
+              : loading
+                ? "Loading details..."
+                : "Process Inspector"}
           </p>
         </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() =>
-              void loadDetails(selectedProcess.pid, selectedProcess.start_time)
-            }
-            className="rounded p-1 text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
-            title="Refresh details"
-            aria-label="Refresh details"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedProcess(null)}
-            className="rounded p-1 text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
-            title="Close panel (Esc)"
-            aria-label="Close panel"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn-close"
+          onClick={() => setSelectedProcess(null)}
+          title="Close (Esc)"
+          aria-label="Close"
+        >
+          ×
+        </button>
       </div>
 
-      {/* Body */}
-      <div className="flex-1 space-y-4 overflow-auto p-4 text-xs">
-        {localError && (
-          <div className="rounded border border-[#f85149]/40 bg-[#f85149]/10 p-2.5 text-[#f85149]">
-            {localError}
+      <div className="insp-body">
+        {loading && !details && (
+          <div className="empty-state">Завантаження деталей процесу...</div>
+        )}
+
+        {loadError && (
+          <div className="spec-band" style={{ background: "var(--bg-void)" }}>
+            <span style={{ fontSize: "12px", color: "var(--tone-danger)" }}>
+              {loadError}
+            </span>
           </div>
         )}
 
         {details && (
           <>
-            {details.access_denied && (
-              <div className="rounded border border-[#d29922]/40 bg-[#d29922]/10 p-2.5 text-[#d29922]">
-                Limited access: this process runs with higher privileges. Some fields
-                (CWD, command line, environment) may be unavailable.
+            <div className="spec-grid-3">
+              <div className="spec-cell">
+                <div className="spec-k">PID</div>
+                <div className="spec-v tabular">{details.pid}</div>
               </div>
-            )}
-
-            {/* PIDs */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded border border-[#30363d] bg-[#0d1117] p-2">
-                <div className="text-[10px] uppercase text-[#8b949e]">PID</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-[#e6edf3]">
-                  {details.pid}
-                </div>
-              </div>
-              <div className="rounded border border-[#30363d] bg-[#0d1117] p-2">
-                <div className="text-[10px] uppercase text-[#8b949e]">Parent PID</div>
-                <div className="mt-0.5 font-mono text-sm text-[#e6edf3]">
+              <div className="spec-cell">
+                <div className="spec-k">Parent PID</div>
+                <div className="spec-v tabular">
                   {details.parent_pid !== null ? (
-                    <button
-                      type="button"
-                      onClick={() => selectRelatedPid(details.parent_pid!)}
-                      className="text-[#58a6ff] hover:underline"
-                    >
-                      {details.parent_pid}
-                    </button>
+                    parentSummary ? (
+                      <button
+                        type="button"
+                        className="spec-link"
+                        style={{ fontFamily: "var(--font-mono)", fontSize: "13px" }}
+                        onClick={() => jumpToPid(details.parent_pid!)}
+                      >
+                        {details.parent_pid}
+                      </button>
+                    ) : (
+                      details.parent_pid
+                    )
                   ) : (
                     "—"
                   )}
                 </div>
               </div>
+              <div className="spec-cell">
+                <div className="spec-k">CPU · Memory</div>
+                <div
+                  className="spec-v tabular"
+                  style={{ fontSize: "11.5px", lineHeight: 1.5 }}
+                >
+                  {liveSummary
+                    ? `${formatPercent(liveSummary.cpu_pct)} · ${formatBytes(liveSummary.ram_bytes)}`
+                    : "—"}
+                </div>
+              </div>
             </div>
 
-            {/* Child PIDs */}
-            <div>
-              <div className="mb-1 text-[11px] font-medium uppercase text-[#8b949e]">
-                Child PIDs ({details.child_pids.length})
+            {details.access_denied && (
+              <div className="spec-band" style={{ background: "var(--bg-void)" }}>
+                <span style={{ fontSize: "11.5px", color: "var(--tone-warn)" }}>
+                  Обмежений доступ: процес запущено з підвищеними правами.
+                </span>
               </div>
+            )}
+
+            <div className="spec-band">
+              <span className="spec-k">
+                Child processes ({details.child_pids.length})
+              </span>
               {details.child_pids.length === 0 ? (
-                <div className="text-[#6e7681]">None</div>
+                <span style={{ fontSize: "12px", color: "var(--ink-faint)" }}>None</span>
               ) : (
-                <div className="flex flex-wrap gap-1">
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "5px" }}>
                   {details.child_pids.map((cpid) => (
                     <button
                       key={cpid}
                       type="button"
-                      onClick={() => selectRelatedPid(cpid)}
-                      className="rounded border border-[#30363d] bg-[#0d1117] px-1.5 py-0.5 font-mono text-[11px] text-[#58a6ff] hover:border-[#58a6ff]"
+                      className="pid-link"
+                      onClick={() => jumpToPid(cpid)}
                     >
                       {cpid}
                     </button>
@@ -230,143 +275,132 @@ export function ProcessDetailsPanel() {
               )}
             </div>
 
-            {/* CWD */}
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase text-[#8b949e]">
-                  Working Directory (CWD)
-                </span>
+            <div className="spec-band">
+              <div className="spec-band-head">
+                <span className="spec-k">Working directory</span>
                 {details.cwd && (
                   <button
                     type="button"
+                    className="spec-link"
                     onClick={() => void handleOpenPath(details.cwd!, false)}
-                    className="flex items-center gap-1 text-[11px] text-[#58a6ff] hover:underline"
                   >
-                    <FolderOpen className="h-3 w-3" />
-                    Open CWD
+                    Open folder ↗
                   </button>
                 )}
               </div>
-              <div className="break-all rounded border border-[#30363d] bg-[#0d1117] p-2 font-mono text-[11px] text-[#e6edf3]">
-                {details.cwd ?? <span className="text-[#6e7681]">Unavailable</span>}
+              <div className="mono-block">
+                {details.cwd ?? (
+                  <span style={{ color: "var(--ink-faint)" }}>Unavailable</span>
+                )}
               </div>
             </div>
 
-            {/* Exe */}
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase text-[#8b949e]">
-                  Executable
-                </span>
+            <div className="spec-band">
+              <div className="spec-band-head">
+                <span className="spec-k">Executable</span>
                 {details.exe_path && (
                   <button
                     type="button"
+                    className="spec-link"
                     onClick={() => void handleOpenPath(details.exe_path!, true)}
-                    className="flex items-center gap-1 text-[11px] text-[#58a6ff] hover:underline"
                   >
-                    <FolderOpen className="h-3 w-3" />
-                    Reveal Exe
+                    Reveal file ↗
                   </button>
                 )}
               </div>
-              <div className="break-all rounded border border-[#30363d] bg-[#0d1117] p-2 font-mono text-[11px] text-[#e6edf3]">
-                {details.exe_path ?? <span className="text-[#6e7681]">Unavailable</span>}
+              <div className="mono-block">
+                {details.exe_path ?? (
+                  <span style={{ color: "var(--ink-faint)" }}>Unavailable</span>
+                )}
               </div>
             </div>
 
-            {/* Command Line (already redacted in Rust) */}
-            <div>
-              <div className="mb-1 text-[11px] font-medium uppercase text-[#8b949e]">
-                Command Line (Redacted)
-              </div>
-              <div className="max-h-28 overflow-auto break-all rounded border border-[#30363d] bg-[#0d1117] p-2 font-mono text-[11px] text-[#e6edf3]">
-                {details.cmdline ?? <span className="text-[#6e7681]">Unavailable</span>}
+            <div className="spec-band">
+              <span className="spec-k">Command line (redacted)</span>
+              <div className="mono-block">
+                {details.cmdline ? (
+                  <RedactedText text={details.cmdline} />
+                ) : (
+                  <span style={{ color: "var(--ink-faint)" }}>Unavailable</span>
+                )}
               </div>
             </div>
 
-            {/* Bound Ports */}
-            <div>
-              <div className="mb-1 text-[11px] font-medium uppercase text-[#8b949e]">
-                Bound Ports ({details.ports.length})
-              </div>
+            <div className="spec-band">
+              <span className="spec-k">Bound ports ({details.ports.length})</span>
               {details.ports.length === 0 ? (
-                <div className="text-[#6e7681]">No active sockets</div>
+                <span style={{ fontSize: "12px", color: "var(--ink-faint)" }}>
+                  No active sockets
+                </span>
               ) : (
-                <div className="space-y-1">
-                  {details.ports.map((p) => (
-                    <div
-                      key={`${p.protocol}:${p.local_addr}:${p.port}:${p.state}`}
-                      className="flex items-center justify-between rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 font-mono text-[11px]"
-                    >
-                      <span>
-                        <span className="uppercase text-[#8b949e]">{p.protocol}</span>{" "}
-                        {p.local_addr}:
-                        <span className="font-semibold text-[#58a6ff]">{p.port}</span>{" "}
-                        {p.state && (
-                          <span className="text-[#3fb950]">({p.state})</span>
-                        )}
-                      </span>
-                      {p.protocol === "tcp" && p.port > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void api
-                              .openLocalhostUrl(p.port)
-                              .catch((e) => setErrorBanner(formatError(e)))
-                          }
-                          className="flex items-center gap-1 text-[#58a6ff] hover:underline"
-                          title={`Open http://localhost:${p.port}`}
-                        >
-                          <ExternalLink className="h-3 w-3" />
-                        </button>
+                details.ports.map((pt, idx) => (
+                  <div
+                    key={`${pt.protocol}:${pt.local_addr}:${pt.port}:${idx}`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "6px 10px",
+                      background: "var(--bg-void)",
+                      borderLeft: "2px solid var(--accent)",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "11px",
+                    }}
+                  >
+                    <span>
+                      {pt.protocol.toUpperCase()} {pt.local_addr}:
+                      <strong style={{ color: "var(--ink-primary)" }}>{pt.port}</strong>{" "}
+                      {pt.state && (
+                        <span style={{ color: "var(--tone-live)" }}>{pt.state}</span>
                       )}
-                    </div>
-                  ))}
-                </div>
+                    </span>
+                    {pt.protocol === "tcp" && (
+                      <button
+                        type="button"
+                        className="spec-link"
+                        onClick={() => void handleOpenPort(pt.port)}
+                      >
+                        Open ↗
+                      </button>
+                    )}
+                  </div>
+                ))
               )}
             </div>
 
-            {/* On-demand Env */}
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase text-[#8b949e]">
-                  Environment Variables (Redacted)
-                </span>
+            <div className="spec-band">
+              <div className="spec-band-head">
+                <span className="spec-k">Environment variables</span>
                 <button
                   type="button"
-                  onClick={() => void handleLoadEnv()}
+                  className="btn btn-xs"
                   disabled={envLoading}
-                  className="flex items-center gap-1 rounded border border-[#30363d] bg-[#0d1117] px-2 py-0.5 text-[11px] text-[#e6edf3] hover:border-[#58a6ff] disabled:opacity-50"
+                  onClick={() => void handleLoadEnv()}
                 >
-                  <KeyRound className="h-3 w-3" />
                   {envLoading ? "Loading..." : envResult ? "Reload Env" : "Load Env"}
                 </button>
               </div>
-              {envResult && (
-                <div className="max-h-48 overflow-auto rounded border border-[#30363d] bg-[#0d1117] p-2 font-mono text-[11px]">
-                  {envResult.access_denied ? (
-                    <span className="text-[#d29922]">
-                      Access denied reading environment block.
-                    </span>
-                  ) : envResult.entries.length === 0 ? (
-                    <span className="text-[#6e7681]">No environment entries found.</span>
-                  ) : (
-                    <div className="space-y-1">
-                      {envResult.entries.map(([k, v], idx) => (
-                        <div key={`${k}-${idx}`} className="break-all">
-                          <span className="text-[#58a6ff]">{k}</span>
-                          <span className="text-[#8b949e]">=</span>
-                          <span
-                            className={
-                              v === "[REDACTED]" ? "text-[#d29922]" : "text-[#e6edf3]"
-                            }
-                          >
-                            {v}
-                          </span>
-                        </div>
-                      ))}
+              {!envResult ? (
+                <div className="mono-block" style={{ color: "var(--ink-muted)" }}>
+                  Натисніть Load Env — змінні завантажуються за запитом і маскуються на
+                  стороні Rust.
+                </div>
+              ) : envResult.access_denied ? (
+                <div className="mono-block" style={{ color: "var(--tone-warn)" }}>
+                  Немає доступу: процес працює з підвищеними правами.
+                </div>
+              ) : envResult.entries.length === 0 ? (
+                <div className="mono-block" style={{ color: "var(--ink-muted)" }}>
+                  Немає записів
+                </div>
+              ) : (
+                <div className="mono-block">
+                  {envResult.entries.map(([k, v], i) => (
+                    <div key={`${k}-${i}`}>
+                      <span style={{ color: "var(--ink-primary)" }}>{k}</span>=
+                      <RedactedText text={v} />
                     </div>
-                  )}
+                  ))}
                 </div>
               )}
             </div>
@@ -374,49 +408,32 @@ export function ProcessDetailsPanel() {
         )}
       </div>
 
-      {/* Footer Actions */}
-      {details && (
-        <div className="flex items-center justify-between gap-2 border-t border-[#30363d] px-4 py-2.5">
-          <button
-            type="button"
-            onClick={() => void handleCopyMarkdown()}
-            className="flex items-center gap-1.5 rounded border border-[#30363d] bg-[#0d1117] px-2.5 py-1.5 text-xs text-[#e6edf3] hover:border-[#58a6ff]"
-          >
-            {copied ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-[#3fb950]" />
-                Copied
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5" />
-                Copy as Markdown
-              </>
-            )}
-          </button>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={details.is_protected || actionBusy}
-              onClick={() => void handleKill(false)}
-              className="flex items-center gap-1 rounded border border-[#f85149]/40 bg-[#f85149]/10 px-2.5 py-1.5 text-xs text-[#f85149] hover:bg-[#f85149]/20 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Skull className="h-3.5 w-3.5" />
-              Kill
-            </button>
-            <button
-              type="button"
-              disabled={details.is_protected || actionBusy}
-              onClick={() => void handleKill(true)}
-              className="flex items-center gap-1 rounded border border-[#d29922]/40 bg-[#d29922]/10 px-2.5 py-1.5 text-xs text-[#d29922] hover:bg-[#d29922]/20 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <GitBranch className="h-3.5 w-3.5" />
-              Kill Tree
-            </button>
-          </div>
-        </div>
-      )}
+      <div className="insp-footer">
+        <button
+          type="button"
+          className="insp-foot-btn"
+          disabled={!details}
+          onClick={() => void handleCopyMarkdown()}
+        >
+          Copy Markdown
+        </button>
+        <button
+          type="button"
+          className="insp-foot-btn kill"
+          disabled={!details || details.is_protected || killing}
+          onClick={() => void handleKill(false)}
+        >
+          Kill
+        </button>
+        <button
+          type="button"
+          className="insp-foot-btn tree"
+          disabled={!details || details.is_protected || killing}
+          onClick={() => void handleKill(true)}
+        >
+          Kill Tree
+        </button>
+      </div>
     </aside>
   );
 }
