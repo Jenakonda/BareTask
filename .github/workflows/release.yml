@@ -1,0 +1,94 @@
+name: Release BareTask
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend checks, tests, and build
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Run Rust lint and tests
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri release bundles
+        run: npx tauri build
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $assets = @()
+          $assets += (Get-Item "src-tauri/target/release/bundle/nsis/*-setup.exe").FullName
+          $assets += (Get-Item "src-tauri/target/release/bundle/msi/*.msi").FullName
+          $assets += (Get-Item "src-tauri/target/release/baretask.exe").FullName
+
+          $notes = @"
+          ## BareTask $tag
+
+          Windows 10/11 developer task manager built with **Tauri v2**, **Rust**, and **React**.
+
+          ### Highlights
+          - **Smart Process View:** hides Windows system noise by default, collapses identical runtimes (`chrome.exe (28)`), and labels dev runtimes (`node · baretask (vite)`).
+          - **Ports & Docker Cross-Mapping:** search `:3000` or `:5432` via `Ctrl+K`, stop Docker containers directly without killing Docker Desktop, or run top-down `Kill Tree`.
+          - **Non-UAC File Locks:** drag-and-drop locked folders (`node_modules`, `.git`) to detect blockers via live CWD, loaded modules, and Windows Restart Manager.
+          - **Infrastructure Control Deck:** manage Docker containers, WSL2 distros (with graceful Docker Desktop shutdown before `wsl --shutdown`), Dev Windows Services (on-demand UAC helper), and one-click `Stop Dev Stack`.
+          - **~4 MB RAM in Tray:** tears down WebView2 after 30s idle in tray while keeping session state and ~69 ms cold reopen.
+          - **Built-in Secret Redaction:** masks tokens, credentials, and sensitive env values (`[REDACTED]`) in Rust before IPC.
+
+          ### Downloads
+          - **NSIS Installer (`*-setup.exe`)** — recommended quick installer
+          - **MSI Installer (`*.msi`)** — standard Windows installer
+          - **Portable (`baretask.exe`)** — standalone executable (requires WebView2 Runtime)
+          "@
+
+          $notesFile = "release-notes.md"
+          Set-Content -Path $notesFile -Value $notes -Encoding utf8
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+            gh release edit $tag --title "BareTask $tag" --notes-file $notesFile
+          } else {
+            gh release create $tag @assets --title "BareTask $tag" --notes-file $notesFile
+          }

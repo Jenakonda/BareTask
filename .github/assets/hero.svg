@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 236" width="880" height="236" role="img" aria-label="BareTask — Windows Developer Task Manager">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0C0E"/>
+      <stop offset="100%" stop-color="#131417"/>
+    </linearGradient>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#25282E"/>
+      <stop offset="100%" stop-color="#17191D"/>
+    </linearGradient>
+    <linearGradient id="chamfer" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#565B66"/>
+      <stop offset="50%" stop-color="#30333B"/>
+      <stop offset="100%" stop-color="#202227"/>
+    </linearGradient>
+    <linearGradient id="vermilion" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F27E3E"/>
+      <stop offset="100%" stop-color="#EB622B"/>
+    </linearGradient>
+    <linearGradient id="scanSweep" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#EB622B" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#EB622B" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#EB622B" stop-opacity="0"/>
+    </linearGradient>
+    <style>
+      .sans { font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; }
+      .mono { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace; }
+
+      .core-bar {
+        animation: coreGlow 2.8s ease-in-out infinite;
+      }
+      @keyframes coreGlow {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.78; }
+      }
+
+      .sweep {
+        animation: sweepX 4.5s ease-in-out infinite;
+      }
+      @keyframes sweepX {
+        0% { transform: translateX(-220px); opacity: 0; }
+        15% { opacity: 1; }
+        85% { opacity: 1; }
+        100% { transform: translateX(880px); opacity: 0; }
+      }
+
+      .cad1 { animation: cadPulse 1.5s steps(1) infinite; }
+      .cad2 { animation: cadPulse 1.5s steps(1) 0.15s infinite; }
+      .cad3 { animation: cadPulseHi 1.5s steps(1) 0.3s infinite; }
+      @keyframes cadPulse {
+        0%, 35% { fill: #EB622B; }
+        36%, 100% { fill: #3F434D; }
+      }
+      @keyframes cadPulseHi {
+        0%, 35% { fill: #F1F2F4; }
+        36%, 100% { fill: #3F434D; }
+      }
+
+      .mbar {
+        transform-box: fill-box;
+        transform-origin: bottom center;
+      }
+      .b1  { animation: barA 3.0s ease-in-out infinite; }
+      .b2  { animation: barB 2.6s ease-in-out infinite; }
+      .b3  { animation: barC 3.4s ease-in-out infinite; }
+      .b4  { animation: barA 2.2s ease-in-out 0.4s infinite; }
+      .b5  { animation: barB 2.9s ease-in-out 0.2s infinite; }
+      .b6  { animation: barC 2.4s ease-in-out 0.6s infinite; }
+      @keyframes barA {
+        0%, 100% { transform: scaleY(0.55); }
+        50% { transform: scaleY(1.0); }
+      }
+      @keyframes barB {
+        0%, 100% { transform: scaleY(0.95); }
+        50% { transform: scaleY(0.42); }
+      }
+      @keyframes barC {
+        0%, 100% { transform: scaleY(0.7); }
+        45% { transform: scaleY(1.0); }
+        80% { transform: scaleY(0.48); }
+      }
+
+      .razor-anim {
+        transform-box: fill-box;
+        transform-origin: left center;
+        animation: razorBreath 5s ease-in-out infinite;
+      }
+      @keyframes razorBreath {
+        0%, 100% { transform: scaleX(0.86); }
+        50% { transform: scaleX(1.0); }
+      }
+
+      .cursor-blink {
+        animation: blink 1.1s steps(1) infinite;
+      }
+      @keyframes blink {
+        0%, 49% { opacity: 1; }
+        50%, 100% { opacity: 0; }
+      }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="880" height="236" rx="4" fill="url(#bgGrad)"/>
+  <rect x="0.5" y="0.5" width="879" height="235" rx="4" fill="none" stroke="#25272E"/>
+
+  <!-- Subtle 1px Architectural Hairlines -->
+  <line x1="0" y1="40" x2="880" y2="40" stroke="#1B1D22"/>
+  <line x1="536" y1="40" x2="536" y2="236" stroke="#25272E"/>
+  <line x1="0" y1="196" x2="880" y2="196" stroke="#1B1D22"/>
+
+  <!-- Animated hairline accent sweep -->
+  <clipPath id="frameClip"><rect width="880" height="236" rx="4"/></clipPath>
+  <g clip-path="url(#frameClip)">
+    <rect class="sweep" x="0" y="39.5" width="200" height="1.5" fill="url(#scanSweep)"/>
+  </g>
+
+  <!-- Topbar Strip -->
+  <text x="20" y="25" class="mono" font-size="11" fill="#989DA8">BareTask</text>
+  <text x="82" y="25" class="mono" font-size="11" fill="#3F434D">·</text>
+  <text x="94" y="25" class="mono" font-size="11" fill="#F1F2F4">Processes / Ports / Infrastructure</text>
+
+  <!-- Sampling Cadence Indicator -->
+  <g transform="translate(778, 15)">
+    <rect class="cad1" x="0" y="6" width="2" height="4" fill="#EB622B"/>
+    <rect class="cad2" x="4" y="3" width="2" height="7" fill="#EB622B"/>
+    <rect class="cad3" x="8" y="0" width="2" height="10" fill="#F1F2F4"/>
+    <text x="18" y="9" class="mono" font-size="10.5" fill="#646975">1.5s · 4 MB</text>
+  </g>
+
+  <!-- Left Hero: Stripped Task Core Icon + Title -->
+  <g transform="translate(32, 68)">
+    <!-- Scaled Stripped Task Core Icon (92x92) -->
+    <g transform="scale(0.18)">
+      <rect x="28" y="28" width="456" height="456" rx="112" fill="url(#plate)"/>
+      <rect x="30" y="30" width="452" height="452" rx="110" fill="none" stroke="url(#chamfer)" stroke-width="6"/>
+      <path d="M120 132 H326 V154 H316 V168 H326 V190 H120 Z" fill="#111316"/>
+      <path d="M126 138 H320 V152 H310 V170 H320 V184 H126 Z" fill="#464B55"/>
+      <path d="M120 220 H396 V266 L360 296 H120 Z" fill="#111316"/>
+      <path class="core-bar" d="M126 226 H390 V262 L357 290 H126 Z" fill="url(#vermilion)"/>
+      <rect x="120" y="324" width="174" height="62" fill="#111316"/>
+      <rect x="126" y="330" width="162" height="50" fill="#32363F"/>
+    </g>
+
+    <!-- Title & Subtitle -->
+    <text x="114" y="32" class="sans" font-size="32" font-weight="700" letter-spacing="-0.03em" fill="#F1F2F4">BareTask</text>
+    <text x="114" y="56" class="sans" font-size="13.5" fill="#989DA8">Developer task manager for Windows 10/11.</text>
+    <text x="114" y="76" class="mono" font-size="11.5" fill="#646975">Processes · :Ports · File Locks · Docker · WSL2 · SCM</text>
+  </g>
+
+  <!-- Right Panel: Live Telemetry & Command Preview -->
+  <g transform="translate(558, 56)">
+    <!-- CPU Stepped Meter -->
+    <text x="0" y="12" class="sans" font-size="10.5" font-weight="500" fill="#646975">CPU TELEMETRY</text>
+    <text x="298" y="12" text-anchor="end" class="mono" font-size="11.5" font-weight="600" fill="#EB622B">14.2%</text>
+
+    <g transform="translate(0, 22)">
+      <rect class="mbar b1" x="0"   y="10" width="4" height="18" fill="#3E424D"/>
+      <rect class="mbar b2" x="8"   y="14" width="4" height="14" fill="#3E424D"/>
+      <rect class="mbar b3" x="16"  y="8"  width="4" height="20" fill="#3E424D"/>
+      <rect class="mbar b4" x="24"  y="12" width="4" height="16" fill="#3E424D"/>
+      <rect class="mbar b5" x="32"  y="6"  width="4" height="22" fill="#B84B20"/>
+      <rect class="mbar b6" x="40"  y="11" width="4" height="17" fill="#3E424D"/>
+      <rect class="mbar b1" x="48"  y="15" width="4" height="13" fill="#3E424D"/>
+      <rect class="mbar b2" x="56"  y="5"  width="4" height="23" fill="#B84B20"/>
+      <rect class="mbar b3" x="64"  y="9"  width="4" height="19" fill="#3E424D"/>
+      <rect class="mbar b4" x="72"  y="13" width="4" height="15" fill="#3E424D"/>
+      <rect class="mbar b5" x="80"  y="7"  width="4" height="21" fill="#B84B20"/>
+      <rect class="mbar b6" x="88"  y="11" width="4" height="17" fill="#3E424D"/>
+      <rect class="mbar b1" x="96"  y="4"  width="4" height="24" fill="#B84B20"/>
+      <rect class="mbar b2" x="104" y="10" width="4" height="18" fill="#3E424D"/>
+      <rect class="mbar b3" x="112" y="14" width="4" height="14" fill="#3E424D"/>
+      <rect class="mbar b4" x="120" y="6"  width="4" height="22" fill="#B84B20"/>
+      <rect class="mbar b5" x="128" y="9"  width="4" height="19" fill="#3E424D"/>
+      <rect class="mbar b6" x="136" y="3"  width="4" height="25" fill="#EB622B"/>
+    </g>
+
+    <!-- Memory Razor Scale -->
+    <g transform="translate(166, 22)">
+      <text x="0" y="9" class="sans" font-size="10" fill="#646975">TRAY RAM</text>
+      <text x="132" y="9" text-anchor="end" class="mono" font-size="11" fill="#63B080">3.98 MB</text>
+      <rect x="0" y="16" width="132" height="3" fill="#25272E"/>
+      <rect class="razor-anim" x="0" y="16" width="36" height="3" fill="#63B080"/>
+      <g fill="#343741">
+        <rect x="0" y="22" width="1" height="4"/>
+        <rect x="33" y="22" width="1" height="4"/>
+        <rect x="66" y="22" width="1" height="4"/>
+        <rect x="99" y="22" width="1" height="4"/>
+        <rect x="131" y="22" width="1" height="4"/>
+      </g>
+    </g>
+
+    <!-- Mini SmartLabel / Port Rows -->
+    <g transform="translate(0, 68)">
+      <rect x="0" y="0" width="298" height="24" fill="#0F1012" stroke="#25272E"/>
+      <rect x="0" y="0" width="2" height="24" fill="#EB622B"/>
+      <text x="10" y="16" class="mono" font-size="11" fill="#EB622B">:5432</text>
+      <text x="54" y="16" class="sans" font-size="11.5" font-weight="500" fill="#F1F2F4">pg-local</text>
+      <rect x="112" y="5" width="44" height="14" fill="#0B0C0E" stroke="#B84B20"/>
+      <text x="134" y="15" text-anchor="middle" class="mono" font-size="9.5" fill="#EB622B">Docker</text>
+      <text x="288" y="15" text-anchor="end" class="mono" font-size="10" fill="#63B080">LISTEN</text>
+
+      <rect x="0" y="30" width="298" height="24" fill="#0F1012" stroke="#25272E"/>
+      <text x="10" y="46" class="mono" font-size="11" fill="#EB622B">:3000</text>
+      <text x="54" y="46" class="sans" font-size="11.5" fill="#989DA8">node · <tspan fill="#F1F2F4" font-weight="500">baretask (vite)</tspan></text>
+      <rect class="cursor-blink" x="284" y="36" width="5" height="12" fill="#EB622B"/>
+    </g>
+  </g>
+
+  <!-- Bottom Status Strip -->
+  <text x="20" y="220" class="mono" font-size="10.5" fill="#646975">Tauri v2 · Rust · React 18 · No UAC required for daily tasks</text>
+  <text x="860" y="220" text-anchor="end" class="mono" font-size="10.5" fill="#989DA8">Ctrl+Alt+P Open · Ctrl+K Search · Esc Tray</text>
+</svg>

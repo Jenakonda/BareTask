@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 112" width="880" height="112" role="img" aria-label="BareTask Idle-Teardown Tray Lifecycle">
+  <defs>
+    <style>
+      .sans { font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; }
+      .mono { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace; }
+      .pulse-dot {
+        animation: travel 4.2s linear infinite;
+      }
+      @keyframes travel {
+        0%   { transform: translateX(0px); opacity: 0; }
+        8%   { opacity: 1; }
+        92%  { opacity: 1; }
+        100% { transform: translateX(528px); opacity: 0; }
+      }
+    </style>
+  </defs>
+
+  <rect width="880" height="112" rx="4" fill="#0B0C0E"/>
+  <rect x="0.5" y="0.5" width="879" height="111" rx="4" fill="none" stroke="#25272E"/>
+
+  <!-- Connecting Hairline Track -->
+  <line x1="176" y1="56" x2="704" y2="56" stroke="#25272E" stroke-width="1"/>
+  <rect class="pulse-dot" x="176" y="54.5" width="24" height="3" fill="#EB622B"/>
+
+  <!-- Step 1: Visible -->
+  <g transform="translate(20, 20)">
+    <rect width="212" height="72" fill="#131417" stroke="#343741"/>
+    <rect width="2" height="72" fill="#EB622B"/>
+    <text x="14" y="24" class="sans" font-size="12" font-weight="600" fill="#F1F2F4">Visible</text>
+    <text x="198" y="24" text-anchor="end" class="mono" font-size="10.5" fill="#EB622B">Active UI</text>
+    <text x="14" y="44" class="mono" font-size="10.5" fill="#989DA8">WebView2 + Live Polling</text>
+    <text x="14" y="60" class="mono" font-size="10" fill="#646975">CPU ≤ 2% · 60 FPS Virtual</text>
+  </g>
+
+  <!-- Arrow 1 label -->
+  <text x="282" y="45" text-anchor="middle" class="mono" font-size="10" fill="#646975">Esc / Close</text>
+
+  <!-- Step 2: HiddenGrace -->
+  <g transform="translate(334, 20)">
+    <rect width="212" height="72" fill="#131417" stroke="#343741"/>
+    <rect width="2" height="72" fill="#CFA346"/>
+    <text x="14" y="24" class="sans" font-size="12" font-weight="600" fill="#F1F2F4">HiddenGrace</text>
+    <text x="198" y="24" text-anchor="end" class="mono" font-size="10.5" fill="#CFA346">30s window</text>
+    <text x="14" y="44" class="mono" font-size="10.5" fill="#989DA8">Polling paused (~0% CPU)</text>
+    <text x="14" y="60" class="mono" font-size="10" fill="#646975">Instant wake: ~10 ms</text>
+  </g>
+
+  <!-- Arrow 2 label -->
+  <text x="597" y="45" text-anchor="middle" class="mono" font-size="10" fill="#646975">After 30s</text>
+
+  <!-- Step 3: Destroyed -->
+  <g transform="translate(648, 20)">
+    <rect width="212" height="72" fill="#131417" stroke="#343741"/>
+    <rect width="2" height="72" fill="#63B080"/>
+    <text x="14" y="24" class="sans" font-size="12" font-weight="600" fill="#F1F2F4">Destroyed</text>
+    <text x="198" y="24" text-anchor="end" class="mono" font-size="10.5" fill="#63B080">~4 MB RAM</text>
+    <text x="14" y="44" class="mono" font-size="10.5" fill="#989DA8">WebView2 torn down</text>
+    <text x="14" y="60" class="mono" font-size="10" fill="#646975">Cold reopen: ~69 ms</text>
+  </g>
+</svg>
