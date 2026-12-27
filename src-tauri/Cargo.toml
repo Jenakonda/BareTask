@@ -1,0 +1,50 @@
+[package]
+name = "baretask"
+version = "0.1.0"
+description = "BareTask — Windows Developer Task Manager"
+authors = ["BareTask"]
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "baretask_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+thiserror = "2"
+sysinfo = "0.33"
+netstat2 = "0.11"
+bollard = { version = "0.18", default-features = false, features = ["pipe", "http"] }
+dirs = "6"
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_RestartManager",
+    "Win32_System_Services",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

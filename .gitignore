@@ -1,0 +1,14 @@
+# Node / Frontend
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Rust / Tauri
+src-tauri/target/
+
+# OS / Editor / Temp
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+config.toml.bak
