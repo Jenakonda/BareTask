@@ -1,6 +1,9 @@
 pub mod docker;
+pub mod elevated_helper;
 pub mod file_locks;
 pub mod network_ports;
 pub mod process_monitor;
 pub mod rules_engine;
 pub mod smart_label;
+pub mod win_services;
+pub mod wsl;
