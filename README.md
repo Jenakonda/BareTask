@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Jenakonda/BareTask/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Jenakonda/BareTask?style=flat-square&color=EB622B&labelColor=131417" alt="Latest Release" />
+    <img src="https://img.shields.io/badge/release-v0.1.0-EB622B?style=flat-square&labelColor=131417" alt="Latest Release v0.1.0" />
   </a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-131417?style=flat-square&logo=windows&logoColor=F1F2F4" alt="Windows 10/11 x64" />
   <img src="https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React-131417?style=flat-square&logo=tauri&logoColor=EB622B" alt="Tauri v2 + Rust" />
