@@ -1,6 +1,13 @@
 import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Activity, AlertTriangle, Cpu, Network, Server, X } from "lucide-react";
+import { AlertTriangle, Cpu, Network, Server, X } from "lucide-react";
+import { HeaderStrip } from "@/components/HeaderStrip";
+import { InfrastructureView } from "@/components/InfrastructureView";
+import { PortsAndLocksView } from "@/components/PortsAndLocksView";
+import { ProcessDetailsPanel } from "@/components/ProcessDetailsPanel";
+import { ProcessesView } from "@/components/ProcessesView";
+import { QuickCommandBar } from "@/components/QuickCommandBar";
+import { SettingsModal } from "@/components/SettingsModal";
 import {
   api,
   formatError,
@@ -128,26 +135,20 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-[#0d1117] text-[#e6edf3]">
-      <header className="flex items-center justify-between border-b border-[#30363d] bg-[#161b22] px-4 py-2.5">
-        <div className="flex items-center gap-2.5">
-          <Activity className="h-4 w-4 text-[#58a6ff]" />
-          <span className="text-sm font-semibold tracking-tight">BareTask</span>
-          <span className="rounded bg-[#21262d] px-1.5 py-0.5 font-mono text-[11px] text-[#8b949e]">
-            Phase 0 Shell
-          </span>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-[#8b949e]">
-          <span className="rounded border border-[#30363d] bg-[#0d1117] px-2 py-0.5 font-mono">
-            Esc → Tray
-          </span>
-        </div>
-      </header>
+    <div className="flex h-screen flex-col overflow-hidden bg-[#0d1117] text-[#e6edf3]">
+      <HeaderStrip />
 
       {system?.shortcut_error && (
         <div className="flex items-center gap-2 border-b border-[#d29922]/40 bg-[#d29922]/10 px-4 py-2 text-xs text-[#d29922]">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span className="flex-1">{system.shortcut_error}</span>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="rounded border border-[#d29922]/40 px-2 py-0.5 text-[11px] hover:bg-[#d29922]/20"
+          >
+            Reassign Hotkey
+          </button>
         </div>
       )}
 
@@ -157,7 +158,7 @@ export default function App() {
           <span className="flex-1">{system.tray_error}</span>
           <button
             type="button"
-            onClick={handleDismissTrayError}
+            onClick={() => void handleDismissTrayError()}
             className="rounded p-0.5 hover:bg-[#f85149]/20"
             aria-label="Dismiss tray error"
           >
@@ -181,38 +182,43 @@ export default function App() {
         </div>
       )}
 
-      <nav className="flex items-center gap-1 border-b border-[#30363d] bg-[#161b22] px-4">
-        {TABS.map(({ id, label, icon: Icon }) => {
-          const isActive = activeView === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => void handleSelectTab(id)}
-              className={`flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
-                isActive
-                  ? "border-[#58a6ff] text-[#e6edf3]"
-                  : "border-transparent text-[#8b949e] hover:text-[#e6edf3]"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {label}
-            </button>
-          );
-        })}
+      <nav className="flex items-center justify-between border-b border-[#30363d] bg-[#161b22] px-4">
+        <div className="flex items-center gap-1">
+          {TABS.map(({ id, label, icon: Icon }) => {
+            const isActive = activeView === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => void handleSelectTab(id)}
+                className={`flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+                  isActive
+                    ? "border-[#58a6ff] text-[#e6edf3]"
+                    : "border-transparent text-[#8b949e] hover:text-[#e6edf3]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        <span className="hidden font-mono text-[11px] text-[#6e7681] sm:inline">
+          Esc → Close Panel / Minimize to Tray
+        </span>
       </nav>
 
-      <main className="flex flex-1 items-center justify-center p-6">
-        <div className="max-w-md rounded-lg border border-[#30363d] bg-[#161b22] p-6 text-center">
-          <h2 className="text-sm font-semibold text-[#e6edf3]">
-            {TABS.find((t) => t.id === activeView)?.label}
-          </h2>
-          <p className="mt-2 text-xs text-[#8b949e]">
-            Phase 0 scaffold active. Session tab state, tray lifecycle (30s grace →
-            WebView2 teardown), single-instance focus, and config persistence are ready.
-          </p>
+      <main className="flex flex-1 overflow-hidden">
+        <div className="flex-1 overflow-hidden">
+          {activeView === "processes" && <ProcessesView />}
+          {activeView === "ports" && <PortsAndLocksView />}
+          {activeView === "infrastructure" && <InfrastructureView />}
         </div>
+        <ProcessDetailsPanel />
       </main>
+
+      <QuickCommandBar />
+      <SettingsModal />
     </div>
   );
 }
