@@ -19,7 +19,16 @@ use crate::utils::config_io;
 
 const GRACE_TEARDOWN_SECS: u64 = 30;
 const TRAY_MENU_OPEN: &str = "tray_open";
+const TRAY_MENU_STOP_WSL: &str = "tray_stop_wsl";
 const TRAY_MENU_QUIT: &str = "tray_quit";
+
+pub fn run_elevated_op<I, S>(args: I) -> Option<i32>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    core::elevated_helper::try_handle_elevated_op_from_args(args)
+}
 
 pub fn show_or_recreate_main_window(app: &AppHandle) {
     let app_handle = app.clone();
@@ -115,8 +124,10 @@ fn handle_main_window_close_requested(app: &AppHandle, window: &tauri::Window) {
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let open_item = MenuItem::with_id(app, TRAY_MENU_OPEN, "Open BareTask", true, None::<&str>)?;
+    let stop_wsl_item =
+        MenuItem::with_id(app, TRAY_MENU_STOP_WSL, "Stop WSL2", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, TRAY_MENU_QUIT, "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&open_item, &stop_wsl_item, &quit_item])?;
 
     let mut builder = TrayIconBuilder::with_id("baretask-tray")
         .tooltip("BareTask")
@@ -124,6 +135,17 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             TRAY_MENU_OPEN => show_or_recreate_main_window(app),
+            TRAY_MENU_STOP_WSL => {
+                let app_handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(err) = core::wsl::shutdown_wsl().await {
+                        let state = app_handle.state::<AppState>();
+                        if let Ok(mut guard) = state.pending_tray_error.lock() {
+                            *guard = Some(format!("Stop WSL2 failed: {}", err.message));
+                        };
+                    }
+                });
+            }
             TRAY_MENU_QUIT => {
                 let state = app.state::<AppState>();
                 state.allow_exit.store(true, Ordering::SeqCst);
@@ -203,16 +225,28 @@ pub fn run() {
         .setup(move |app| {
             setup_tray(app.handle())?;
             register_initial_shortcut(app.handle(), &initial_shortcut);
+            core::spawn_polling_loops(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_initial_state,
             commands::set_ui_filters,
             commands::dismiss_tray_error,
-            commands::get_config,
-            commands::save_config,
+            commands::get_process_details,
+            commands::get_process_env,
+            commands::kill_process,
+            commands::kill_process_tree,
+            commands::find_file_locks,
+            commands::list_ports_now,
+            commands::get_infra_now,
+            commands::docker_action,
+            commands::wsl_action,
+            commands::service_action,
+            commands::stop_dev_stack,
             commands::open_path,
             commands::open_localhost_url,
+            commands::get_config,
+            commands::save_config,
         ])
         .build(tauri::generate_context!())
         .expect("error while building BareTask application");
