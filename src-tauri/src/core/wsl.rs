@@ -12,13 +12,23 @@ use crate::models::{WslAction, WslDistroInfo, WslDistroState};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const LIST_TIMEOUT: Duration = Duration::from_secs(3);
 const ACTION_TIMEOUT: Duration = Duration::from_secs(15);
-const DOCKER_DESKTOP_STOP_TIMEOUT: Duration = Duration::from_secs(10);
+const DOCKER_DESKTOP_STOP_TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_DISTRO_NAME_LEN: usize = 128;
+
+const DOCKER_DESKTOP_SUPERVISORS: &[&str] = &[
+    "docker desktop.exe",
+    "com.docker.backend.exe",
+];
 
 const DOCKER_DESKTOP_PROCESS_NAMES: &[&str] = &[
     "docker desktop.exe",
     "com.docker.backend.exe",
     "com.docker.build.exe",
+    "com.docker.dev-envs.exe",
+    "com.docker.extensions.exe",
+    "docker-agent.exe",
+    "vpnkit.exe",
+    "docker-proxy.exe",
 ];
 
 static LIST_SINGLE_FLIGHT: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -242,9 +252,47 @@ fn terminate_remaining_docker_desktop_processes() {
         true,
         ProcessRefreshKind::nothing(),
     );
-    for proc_item in sys.processes().values() {
+
+    let mut target_pids = std::collections::HashSet::new();
+    let mut supervisor_pids = Vec::new();
+    let mut other_pids = Vec::new();
+
+    for (pid, proc_item) in sys.processes() {
         let lower = proc_item.name().to_string_lossy().to_ascii_lowercase();
-        if DOCKER_DESKTOP_PROCESS_NAMES.contains(&lower.as_str()) {
+        if DOCKER_DESKTOP_SUPERVISORS.contains(&lower.as_str()) {
+            supervisor_pids.push(*pid);
+            target_pids.insert(*pid);
+        } else if DOCKER_DESKTOP_PROCESS_NAMES.contains(&lower.as_str()) {
+            other_pids.push(*pid);
+            target_pids.insert(*pid);
+        }
+    }
+
+    // Collect any descendant processes (e.g. Electron renderer/GPU children of Docker Desktop)
+    let mut added = true;
+    while added {
+        added = false;
+        for (pid, proc_item) in sys.processes() {
+            if !target_pids.contains(pid) {
+                if let Some(parent) = proc_item.parent() {
+                    if target_pids.contains(&parent) {
+                        target_pids.insert(*pid);
+                        other_pids.push(*pid);
+                        added = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Terminate supervisors top-down first so they do not respawn backend workers
+    for pid in supervisor_pids {
+        if let Some(proc_item) = sys.process(pid) {
+            let _ = proc_item.kill();
+        }
+    }
+    for pid in other_pids {
+        if let Some(proc_item) = sys.process(pid) {
             let _ = proc_item.kill();
         }
     }
@@ -258,7 +306,7 @@ async fn shutdown_docker_desktop_if_running() {
         return;
     }
 
-    // Attempt official graceful shutdown via `docker desktop stop` first.
+    // 1. Attempt graceful engine stop first so containers/volumes flush cleanly.
     let mut cmd = Command::new("docker.exe");
     cmd.args(["desktop", "stop"])
         .creation_flags(CREATE_NO_WINDOW)
@@ -271,20 +319,23 @@ async fn shutdown_docker_desktop_if_running() {
         let _ = tokio::time::timeout(DOCKER_DESKTOP_STOP_TIMEOUT, child.wait()).await;
     }
 
-    // Wait briefly for Docker Desktop processes to exit cleanly.
-    for _ in 0..8 {
+    // 2. Always close Docker Desktop UI & backend processes top-down so the GUI
+    // never stays stuck on "Turning off the Docker Engine..." after `wsl --shutdown`.
+    for _ in 0..5 {
         let still_running = tokio::task::spawn_blocking(is_docker_desktop_running)
             .await
             .unwrap_or(false);
         if !still_running {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        let _ = tokio::task::spawn_blocking(terminate_remaining_docker_desktop_processes).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
     }
+}
 
-    // Fallback: close remaining Docker Desktop UI/backend processes so they don't hang after `wsl --shutdown`.
-    let _ = tokio::task::spawn_blocking(terminate_remaining_docker_desktop_processes).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+fn is_docker_desktop_distro(distro: &str) -> bool {
+    let lower = distro.trim().to_ascii_lowercase();
+    lower == "docker-desktop" || lower == "docker-desktop-data"
 }
 
 pub async fn execute_wsl_action(action: WslAction, distro: Option<String>) -> AppResult<()> {
@@ -299,6 +350,9 @@ pub async fn execute_wsl_action(action: WslAction, distro: Option<String>) -> Ap
                 .as_deref()
                 .ok_or_else(|| AppError::invalid_input("Distro name is required for terminate"))?;
             validate_distro_name(distro_name)?;
+            if is_docker_desktop_distro(distro_name) {
+                shutdown_docker_desktop_if_running().await;
+            }
             let _ = run_wsl_command(&["--terminate", distro_name], ACTION_TIMEOUT).await?;
             Ok(())
         }

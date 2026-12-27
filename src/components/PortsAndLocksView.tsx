@@ -62,7 +62,7 @@ export function PortsAndLocksView() {
     try {
       const res = await api.findFileLocks(clean);
       setLockResult(res);
-      pushToast(`Знайдено блокувань: ${res.entries.length}`, "info");
+      pushToast(`Found ${res.entries.length} locking process(es)`, "info");
     } catch (err) {
       setErrorBanner(formatError(err));
     } finally {
@@ -133,7 +133,7 @@ export function PortsAndLocksView() {
     try {
       const fresh = await api.listPortsNow();
       setPorts(fresh);
-      pushToast("Список портів оновлено", "info");
+      pushToast("Port list refreshed", "info");
     } catch (err) {
       setErrorBanner(formatError(err));
     } finally {
@@ -144,7 +144,7 @@ export function PortsAndLocksView() {
   const handleCopyPorts = async () => {
     try {
       await writeText(formatPortsMarkdown(filteredPorts));
-      pushToast("Таблицю портів скопійовано у Markdown", "live");
+      pushToast("Ports table copied as Markdown", "live");
     } catch (err) {
       setErrorBanner(formatError(err));
     }
@@ -164,7 +164,7 @@ export function PortsAndLocksView() {
     setBusyKey(key);
     try {
       await api.dockerAction(entry.docker_container.id, "stop");
-      pushToast(`Зупинено контейнер ${entry.docker_container.name}`, "warn");
+      pushToast(`Stopped container ${entry.docker_container.name}`, "warn");
       const fresh = await api.listPortsNow();
       setPorts(fresh);
     } catch (err) {
@@ -186,7 +186,7 @@ export function PortsAndLocksView() {
         );
       } else {
         pushToast(
-          `Завершено процес на порту :${entry.port} (${report.killed_pids.length} процесів)`,
+          `Terminated process tree on :${entry.port} (${report.killed_pids.length} processes)`,
           "live",
         );
       }
@@ -209,7 +209,7 @@ export function PortsAndLocksView() {
       } else {
         await api.killProcess(entry.pid, entry.start_time);
       }
-      pushToast(`Завершено ${entry.display_label} (PID ${entry.pid})`, "live");
+      pushToast(`Terminated ${entry.display_label} (PID ${entry.pid})`, "live");
       setLockResult((prev) =>
         prev
           ? { ...prev, entries: prev.entries.filter((e) => e.pid !== entry.pid) }
@@ -318,7 +318,7 @@ export function PortsAndLocksView() {
           </div>
 
           {filteredPorts.length === 0 ? (
-            <div className="empty-state">Немає портів за поточним фільтром.</div>
+            <div className="empty-state">No ports match the current filter.</div>
           ) : (
             filteredPorts.map((p, idx) => {
               const isDocker =
@@ -462,11 +462,11 @@ export function PortsAndLocksView() {
         <div className="locks-layout">
           <div className={`drop-band ${dragging ? "dragging" : ""}`}>
             <div style={{ fontSize: "12.5px", color: "var(--ink-secondary)" }}>
-              Перетягніть заблокований файл або папку (наприклад{" "}
+              Drop a locked file or folder (e.g.{" "}
               <code className="mono" style={{ color: "var(--ink-primary)" }}>
                 node_modules
               </code>
-              ) сюди, або вкажіть шлях:
+              ) here, or enter a path:
             </div>
 
             <form
@@ -489,19 +489,19 @@ export function PortsAndLocksView() {
           </div>
 
           <div className="caveat-band">
-            <strong>Без підвищення прав:</strong>
+            <strong>Non-UAC inspection:</strong>
             <span>
-              Перевіряються відкриті дескриптори (Restart Manager), завантажені модулі
-              та робочі директорії (CWD) без запиту UAC. Спостерігачі через{" "}
-              <code className="mono">ReadDirectoryChangesW</code> (chokidar / Vite) без
-              відкритого файлу не визначаються без прав адміністратора.
+              Checks open file handles (Restart Manager), loaded modules, and working
+              directories (CWD) without administrator rights. Directory watchers using{" "}
+              <code className="mono">ReadDirectoryChangesW</code> (chokidar / Vite)
+              without open handles cannot be detected without elevation.
             </span>
           </div>
 
           {!lockResult ? (
             <div className="empty-state">
-              Перетягніть файл або натисніть Find locks, щоб знайти
-              процеси-блокувальники.
+              Drop a file or folder above, or click Find locks to locate blocking
+              processes.
             </div>
           ) : (
             <div>
@@ -516,12 +516,12 @@ export function PortsAndLocksView() {
               {lockResult.entries.length === 0 ? (
                 <div className="empty-state">
                   <span>
-                    Блокувань не виявлено для{" "}
+                    No locking processes detected for{" "}
                     <code className="mono">{lastScannedPath ?? lockPath}</code>
                   </span>
                   <span style={{ fontSize: "11.5px", color: "var(--ink-faint)" }}>
-                    Якщо видалення все одно заблоковано, папку може тримати watcher
-                    (ReadDirectoryChangesW) або підвищений процес.
+                    If deletion is still blocked, the folder may be held by a directory
+                    watcher (ReadDirectoryChangesW) or an elevated process.
                   </span>
                 </div>
               ) : (

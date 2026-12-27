@@ -86,7 +86,7 @@ export function ProcessDetailsPanel() {
     if (target) {
       setSelectedProcess({ pid: target.pid, start_time: target.start_time });
     } else {
-      pushToast(`Процес PID ${targetPid} прихований або завершений`, "warn");
+      pushToast(`Process PID ${targetPid} is hidden or exited`, "warn");
     }
   };
 
@@ -98,7 +98,7 @@ export function ProcessDetailsPanel() {
         selectedProcess.start_time,
       );
       setEnvResult(res);
-      pushToast("Змінні середовища завантажено із маскуванням секретів", "live");
+      pushToast("Environment variables loaded (secrets redacted)", "live");
     } catch (err) {
       setErrorBanner(formatError(err));
     } finally {
@@ -110,7 +110,7 @@ export function ProcessDetailsPanel() {
     if (!details) return;
     try {
       await writeText(formatProcessMarkdown(details));
-      pushToast("Дані процесу скопійовано у Markdown", "live");
+      pushToast("Process details copied as Markdown", "live");
     } catch (err) {
       setErrorBanner(formatError(err));
     }
@@ -144,13 +144,13 @@ export function ProcessDetailsPanel() {
           );
         } else {
           pushToast(
-            `Завершено дерево ${details.display_label} (${report.killed_pids.length} процесів)`,
+            `Terminated tree for ${details.display_label} (${report.killed_pids.length} processes)`,
             "live",
           );
         }
       } else {
         await api.killProcess(details.pid, details.start_time);
-        pushToast(`Завершено ${details.display_label} (PID ${details.pid})`, "live");
+        pushToast(`Terminated ${details.display_label} (PID ${details.pid})`, "live");
       }
       setSelectedProcess(null);
     } catch (err) {
@@ -193,7 +193,7 @@ export function ProcessDetailsPanel() {
 
       <div className="insp-body">
         {loading && !details && (
-          <div className="empty-state">Завантаження деталей процесу...</div>
+          <div className="empty-state">Loading process details...</div>
         )}
 
         {loadError && (
@@ -248,7 +248,7 @@ export function ProcessDetailsPanel() {
             {details.access_denied && (
               <div className="spec-band" style={{ background: "var(--bg-void)" }}>
                 <span style={{ fontSize: "11.5px", color: "var(--tone-warn)" }}>
-                  Обмежений доступ: процес запущено з підвищеними правами.
+                  Limited access: process is running with elevated privileges.
                 </span>
               </div>
             )}
@@ -382,16 +382,16 @@ export function ProcessDetailsPanel() {
               </div>
               {!envResult ? (
                 <div className="mono-block" style={{ color: "var(--ink-muted)" }}>
-                  Натисніть Load Env — змінні завантажуються за запитом і маскуються на
-                  стороні Rust.
+                  Click Load Env to inspect variables on demand. Secrets are redacted in
+                  Rust before reaching the UI.
                 </div>
               ) : envResult.access_denied ? (
                 <div className="mono-block" style={{ color: "var(--tone-warn)" }}>
-                  Немає доступу: процес працює з підвищеними правами.
+                  Access denied: process is running with elevated privileges.
                 </div>
               ) : envResult.entries.length === 0 ? (
                 <div className="mono-block" style={{ color: "var(--ink-muted)" }}>
-                  Немає записів
+                  No environment variables found
                 </div>
               ) : (
                 <div className="mono-block">

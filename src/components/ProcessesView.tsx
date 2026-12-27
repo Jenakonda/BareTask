@@ -188,13 +188,13 @@ export function ProcessesView() {
           );
         } else {
           pushToast(
-            `Завершено дерево ${proc.display_label} (${report.killed_pids.length} процесів)`,
+            `Terminated tree for ${proc.display_label} (${report.killed_pids.length} processes)`,
             "live",
           );
         }
       } else {
         await api.killProcess(proc.pid, proc.start_time);
-        pushToast(`Завершено ${proc.display_label} (PID ${proc.pid})`, "live");
+        pushToast(`Terminated ${proc.display_label} (PID ${proc.pid})`, "live");
       }
       if (selectedProcess?.pid === proc.pid) {
         setSelectedProcess(null);
@@ -317,7 +317,7 @@ export function ProcessesView() {
 
         {flatRows.length === 0 ? (
           <div className="empty-state">
-            {system ? "Немає процесів за поточним фільтром." : "Завантаження процесів..."}
+            {system ? "No processes match the current filter." : "Loading processes..."}
           </div>
         ) : (
           <div

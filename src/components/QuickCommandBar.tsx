@@ -78,7 +78,7 @@ export function QuickCommandBar({ onNavigateView }: QuickCommandBarProps) {
         const pt = item.port;
         if (pt.owner_kind === "docker_container" && pt.docker_container) {
           await api.dockerAction(pt.docker_container.id, "stop");
-          pushToast(`Зупинено контейнер ${pt.docker_container.name}`, "warn");
+          pushToast(`Stopped container ${pt.docker_container.name}`, "warn");
           const fresh = await api.listPortsNow();
           setPorts(fresh);
         } else if (
@@ -89,14 +89,14 @@ export function QuickCommandBar({ onNavigateView }: QuickCommandBarProps) {
           pt.start_time !== null
         ) {
           await api.killProcessTree(pt.pid, pt.start_time);
-          pushToast(`Завершено дерево процесу на :${pt.port}`, "live");
+          pushToast(`Terminated process tree on :${pt.port}`, "live");
           const fresh = await api.listPortsNow();
           setPorts(fresh);
         }
       } else {
         if (item.process.is_protected) return;
         await api.killProcessTree(item.process.pid, item.process.start_time);
-        pushToast(`Завершено дерево ${item.process.display_label}`, "live");
+        pushToast(`Terminated tree for ${item.process.display_label}`, "live");
       }
     } catch (err) {
       setErrorBanner(formatError(err));
@@ -153,7 +153,7 @@ export function QuickCommandBar({ onNavigateView }: QuickCommandBarProps) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onInputKeyDown}
-            placeholder="Пошук процесів, PID або :5432 для портів..."
+            placeholder="Search processes, PID, or :5432 for ports..."
             autoComplete="off"
           />
           {result.mode === "port" && (
@@ -172,7 +172,7 @@ export function QuickCommandBar({ onNavigateView }: QuickCommandBarProps) {
         <div className="pal-list">
           {items.length === 0 ? (
             <div className="empty-state" style={{ padding: "32px" }}>
-              Нічого не знайдено.
+              No matching results.
             </div>
           ) : (
             items.map((item, idx) => {
@@ -285,17 +285,17 @@ export function QuickCommandBar({ onNavigateView }: QuickCommandBarProps) {
         <div className="pal-foot">
           <div style={{ display: "flex", gap: "14px" }}>
             <span>
-              <kbd>↑↓</kbd> Навігація
+              <kbd>↑↓</kbd> Navigate
             </span>
             <span>
-              <kbd>Enter</kbd> Відкрити
+              <kbd>Enter</kbd> Open
             </span>
             <span>
               <kbd>Ctrl+Backspace</kbd> Kill Tree / Stop
             </span>
           </div>
           <span>
-            <kbd>Esc</kbd> Закрити
+            <kbd>Esc</kbd> Close
           </span>
         </div>
       </div>

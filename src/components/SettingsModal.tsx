@@ -65,7 +65,7 @@ export function SettingsModal() {
       });
       setConfig(saved);
       setSettingsOpen(false);
-      pushToast(`Налаштування збережено (${saved.poll_interval_ms} ms)`, "live");
+      pushToast(`Settings saved (${saved.poll_interval_ms} ms)`, "live");
     } catch (err) {
       setErrorMsg(formatError(err));
     } finally {
@@ -154,7 +154,7 @@ export function SettingsModal() {
                 checked={hideSystemByDefault}
                 onChange={(e) => setHideSystemByDefault(e.target.checked)}
               />
-              <span>Приховувати системні процеси Windows при старті</span>
+              <span>Hide Windows system processes on startup</span>
             </label>
 
             <div className="field-stack">

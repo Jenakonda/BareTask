@@ -33,7 +33,7 @@ export function InfrastructureView() {
       try {
         const fresh = await api.getInfraNow();
         setInfra(fresh);
-        if (notify) pushToast("Стан інфраструктури оновлено", "info");
+        if (notify) pushToast("Infrastructure refreshed", "info");
       } catch (err) {
         setErrorBanner(formatError(err));
       } finally {
@@ -75,10 +75,10 @@ export function InfrastructureView() {
       await api.dockerAction(id, action);
       pushToast(
         action === "start"
-          ? `Запущено контейнер ${name}`
+          ? `Started container ${name}`
           : action === "stop"
-            ? `Зупинено контейнер ${name}`
-            : `Перезапущено контейнер ${name}`,
+            ? `Stopped container ${name}`
+            : `Restarted container ${name}`,
         action === "start" ? "live" : action === "stop" ? "warn" : "info",
       );
       await refreshInfra();
@@ -94,7 +94,7 @@ export function InfrastructureView() {
     setBusyKey("wsl:shutdown");
     try {
       await api.wslAction("shutdown", null);
-      pushToast("Виконано wsl --shutdown", "warn");
+      pushToast("Executed wsl --shutdown", "warn");
       await refreshInfra();
     } catch (err) {
       setErrorBanner(formatError(err));
@@ -107,7 +107,7 @@ export function InfrastructureView() {
     setBusyKey(`wsl:terminate:${distro}`);
     try {
       await api.wslAction("terminate", distro);
-      pushToast(`Зупинено дистрибутив ${distro}`, "warn");
+      pushToast(`Terminated WSL distro ${distro}`, "warn");
       await refreshInfra();
     } catch (err) {
       setErrorBanner(formatError(err));
@@ -121,12 +121,12 @@ export function InfrastructureView() {
     try {
       await api.serviceAction(name, action);
       pushToast(
-        `Службу ${name} ${
+        `Service ${name} ${
           action === "stop"
-            ? "зупинено"
+            ? "stopped"
             : action === "restart"
-              ? "перезапущено"
-              : "запущено"
+              ? "restarted"
+              : "started"
         }`,
         action === "stop" ? "warn" : "live",
       );
@@ -155,7 +155,7 @@ export function InfrastructureView() {
       );
       setStackReport(report);
       setStackModalOpen(false);
-      pushToast("Операцію Stop Dev Stack завершено", "live");
+      pushToast("Stop Dev Stack completed", "live");
       await refreshInfra();
     } catch (err) {
       setErrorBanner(formatError(err));
@@ -248,17 +248,17 @@ export function InfrastructureView() {
         <div className="report-banner">
           <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
             <span>
-              Stop Dev Stack завершено: Docker зупинено{" "}
+              Stop Dev Stack completed: Docker stopped{" "}
               <strong className="mono">{stackReport.docker_stopped.length}</strong>,
-              служби зупинено{" "}
+              services stopped{" "}
               <strong className="mono">{stackReport.services_stopped.length}</strong>,
               WSL2 —{" "}
               <strong>
                 {stackReport.wsl_error
-                  ? `помилка (${stackReport.wsl_error.code})`
+                  ? `error (${stackReport.wsl_error.code})`
                   : stackReport.wsl_stopped
-                    ? "вимкнено"
-                    : "пропущено"}
+                    ? "shut down"
+                    : "skipped"}
               </strong>
               .
             </span>
@@ -298,13 +298,13 @@ export function InfrastructureView() {
           </div>
 
           {!infra ? (
-            <div className="empty-state">Завантаження Docker...</div>
+            <div className="empty-state">Loading Docker containers...</div>
           ) : !infra.docker_available ? (
             <div className="empty-state">
-              Docker Engine недоступний через локальний Named Pipe.
+              Docker Engine is unavailable via local Named Pipe.
             </div>
           ) : containers.length === 0 ? (
-            <div className="empty-state">Контейнери Docker відсутні.</div>
+            <div className="empty-state">No Docker containers found.</div>
           ) : (
             containers.map((c) => {
               const up = c.state === "running";
@@ -386,11 +386,11 @@ export function InfrastructureView() {
           </div>
 
           {!infra ? (
-            <div className="empty-state">Завантаження WSL2...</div>
+            <div className="empty-state">Loading WSL2...</div>
           ) : !infra.wsl_available ? (
-            <div className="empty-state">WSL2 недоступний або не встановлений.</div>
+            <div className="empty-state">WSL2 is unavailable or not installed.</div>
           ) : distros.length === 0 ? (
-            <div className="empty-state">Дистрибутиви WSL2 не знайдено.</div>
+            <div className="empty-state">No WSL2 distributions found.</div>
           ) : (
             distros.map((d) => {
               const up = d.state === "running";
@@ -432,10 +432,10 @@ export function InfrastructureView() {
           </div>
 
           {!infra ? (
-            <div className="empty-state">Завантаження служб...</div>
+            <div className="empty-state">Loading services...</div>
           ) : services.length === 0 ? (
             <div className="empty-state">
-              Локальні служби БД або Docker не знайдено.
+              No local database or Docker Windows services found.
             </div>
           ) : (
             services.map((s) => {
@@ -523,12 +523,12 @@ export function InfrastructureView() {
                   lineHeight: 1.55,
                 }}
               >
-                BareTask коректно закриє Docker Desktop перед виконанням{" "}
+                BareTask will stop and close Docker Desktop before running{" "}
                 <code className="mono" style={{ color: "var(--ink-primary)" }}>
                   wsl --shutdown
-                </code>
-                , щоб уникнути зависання рушія. Усі активні контейнери та
-                WSL2-дистрибутиви будуть зупинені.
+                </code>{" "}
+                so Docker Desktop does not hang. All running containers and WSL2
+                distributions will be stopped.
               </p>
             </div>
             <div className="modal-foot">
@@ -575,7 +575,7 @@ export function InfrastructureView() {
             </div>
             <div className="modal-body">
               <p style={{ margin: 0, color: "var(--ink-secondary)", fontSize: "12px" }}>
-                Порядок зупинки: Docker контейнери → Windows-служби (один запит UAC) →{" "}
+                Shutdown order: Docker containers → Windows services (single UAC prompt) →{" "}
                 <code className="mono">wsl --shutdown</code>.
               </p>
 
@@ -585,7 +585,7 @@ export function InfrastructureView() {
                 </span>
                 {runningContainers.length === 0 ? (
                   <span style={{ color: "var(--ink-faint)", fontSize: "12px" }}>
-                    Немає запущених
+                    None running
                   </span>
                 ) : (
                   runningContainers.map((c) => (
@@ -610,7 +610,7 @@ export function InfrastructureView() {
                 </span>
                 {runningServices.length === 0 ? (
                   <span style={{ color: "var(--ink-faint)", fontSize: "12px" }}>
-                    Немає запущених
+                    None running
                   </span>
                 ) : (
                   runningServices.map((s) => (
@@ -639,7 +639,7 @@ export function InfrastructureView() {
                     onChange={(e) => setIncludeWslShutdown(e.target.checked)}
                   />
                   <span>
-                    Виконати <code className="mono">wsl --shutdown</code>
+                    Run <code className="mono">wsl --shutdown</code>
                   </span>
                 </label>
                 {includeWslShutdown && dockerRunning && (
@@ -652,7 +652,7 @@ export function InfrastructureView() {
                       borderLeft: "2px solid var(--tone-warn)",
                     }}
                   >
-                    Docker Desktop активний — BareTask коректно закриє його перед{" "}
+                    Docker Desktop is active — BareTask will stop and close it before{" "}
                     <code className="mono">wsl --shutdown</code>.
                   </div>
                 )}
