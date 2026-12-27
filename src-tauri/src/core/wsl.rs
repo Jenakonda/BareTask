@@ -2,6 +2,7 @@ use std::process::Stdio;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::process::Command;
 use tokio::sync::Mutex;
 
@@ -11,7 +12,14 @@ use crate::models::{WslAction, WslDistroInfo, WslDistroState};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const LIST_TIMEOUT: Duration = Duration::from_secs(3);
 const ACTION_TIMEOUT: Duration = Duration::from_secs(15);
+const DOCKER_DESKTOP_STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_DISTRO_NAME_LEN: usize = 128;
+
+const DOCKER_DESKTOP_PROCESS_NAMES: &[&str] = &[
+    "docker desktop.exe",
+    "com.docker.backend.exe",
+    "com.docker.build.exe",
+];
 
 static LIST_SINGLE_FLIGHT: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -214,9 +222,75 @@ pub async fn list_distros() -> AppResult<Vec<WslDistroInfo>> {
     Ok(parse_wsl_list_verbose(&stdout))
 }
 
+fn is_docker_desktop_running() -> bool {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    sys.processes().values().any(|p| {
+        let lower = p.name().to_string_lossy().to_ascii_lowercase();
+        DOCKER_DESKTOP_PROCESS_NAMES.contains(&lower.as_str())
+    })
+}
+
+fn terminate_remaining_docker_desktop_processes() {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    for proc_item in sys.processes().values() {
+        let lower = proc_item.name().to_string_lossy().to_ascii_lowercase();
+        if DOCKER_DESKTOP_PROCESS_NAMES.contains(&lower.as_str()) {
+            let _ = proc_item.kill();
+        }
+    }
+}
+
+async fn shutdown_docker_desktop_if_running() {
+    let running = tokio::task::spawn_blocking(is_docker_desktop_running)
+        .await
+        .unwrap_or(false);
+    if !running {
+        return;
+    }
+
+    // Attempt official graceful shutdown via `docker desktop stop` first.
+    let mut cmd = Command::new("docker.exe");
+    cmd.args(["desktop", "stop"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+
+    if let Ok(mut child) = cmd.spawn() {
+        let _ = tokio::time::timeout(DOCKER_DESKTOP_STOP_TIMEOUT, child.wait()).await;
+    }
+
+    // Wait briefly for Docker Desktop processes to exit cleanly.
+    for _ in 0..8 {
+        let still_running = tokio::task::spawn_blocking(is_docker_desktop_running)
+            .await
+            .unwrap_or(false);
+        if !still_running {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+
+    // Fallback: close remaining Docker Desktop UI/backend processes so they don't hang after `wsl --shutdown`.
+    let _ = tokio::task::spawn_blocking(terminate_remaining_docker_desktop_processes).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+}
+
 pub async fn execute_wsl_action(action: WslAction, distro: Option<String>) -> AppResult<()> {
     match action {
         WslAction::Shutdown => {
+            shutdown_docker_desktop_if_running().await;
             let _ = run_wsl_command(&["--shutdown"], ACTION_TIMEOUT).await?;
             Ok(())
         }

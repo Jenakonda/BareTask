@@ -595,9 +595,9 @@ export function InfrastructureView() {
                   Shutdown WSL2 while Docker Desktop is running?
                 </h3>
                 <p className="mt-1.5 text-[#8b949e]">
-                  Running <code className="text-[#e6edf3]">wsl --shutdown</code> will
-                  also forcibly stop Docker Desktop&apos;s WSL2 backend VM and all
-                  running containers.
+                  BareTask will gracefully close Docker Desktop first (so it does not
+                  hang) and then run <code className="text-[#e6edf3]">wsl --shutdown</code>,
+                  stopping all running containers and WSL2 distros.
                 </p>
               </div>
             </div>
@@ -730,8 +730,9 @@ export function InfrastructureView() {
                   <div className="mt-1.5 flex items-start gap-1.5 rounded border border-[#d29922]/40 bg-[#d29922]/10 p-2 text-[11px] text-[#d29922]">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
-                      Docker Desktop is active. Shutting down WSL2 will also stop the
-                      Docker Desktop backend VM.
+                      Docker Desktop is active. BareTask will gracefully close Docker
+                      Desktop before running <code>wsl --shutdown</code> so it does
+                      not hang.
                     </span>
                   </div>
                 )}
